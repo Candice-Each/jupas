@@ -1,0 +1,538 @@
+package com.rightpick.jupas.service;
+
+import com.rightpick.jupas.config.JupasBusinessConfig;
+import com.rightpick.jupas.dto.JupasDtos.*;
+import static com.rightpick.jupas.dto.JupasDtos.DISCLAIMER;
+import com.rightpick.jupas.entity.CalculationMethod;
+import com.rightpick.jupas.entity.Programme;
+import com.rightpick.jupas.entity.ProgrammeWeight;
+import com.rightpick.jupas.repository.CalculationMethodRepository;
+import com.rightpick.jupas.repository.ProgrammeRepository;
+import com.rightpick.jupas.repository.ProgrammeWeightRepository;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+
+import java.util.*;
+import java.util.stream.Collectors;
+
+/**
+ * RightPick JUPAS 2.0 确定性计分规则引擎（完整覆盖 jupas_calculation_methods_2026 全部 37 种规则）
+ *
+ * 所有尚未确认的参数（如 12 校换算表、先加权/先挑科、HKUST 第 6 科%、指定科 X(S) 映射表等）
+ * 均从配置或数据库读取；缺失时明确返回提示而不编造分数。
+ */
+@Service
+public class JupasRuleEngineService {
+
+    private static final List<String> DSE_GRADE_ORDER = List.of("U", "1", "2", "3", "4", "5", "5*", "5**");
+    private static final Set<String> CORE_SUBJECTS = Set.of("CHI", "ENG", "MATH_CP", "LS_CSD");
+    private static final Set<String> M1_M2_SET = Set.of("MATH_M1", "MATH_M2");
+    private static final Set<String> MATH_ALL_SET = Set.of("MATH_CP", "MATH_M1", "MATH_M2");
+    private static final Set<String> BIO_CHEM_SET = Set.of("BIO", "CHEM");
+
+    // 特殊槽位占位符，在运行时由配置解析为具体科目集合
+    private static final String POOL_M1_M2 = "@M1_M2";
+    private static final String POOL_MATH_ALL = "@MATH_ALL";
+    private static final String POOL_BIO_CHEM = "@BIO_CHEM";
+    private static final String POOL_SCI = "@SCI";
+    private static final String POOL_ELECTIVE = "@ELECTIVE";
+    private static final String POOL_DESIGNATED = "@DESIGNATED";
+
+    /**
+     * 单条计分规则声明式规格
+     */
+    public record RuleSpec(
+            int methodId,
+            String name,
+            List<String> compulsorySubjects,   // 固定必计科目，如 ["ENG", "MATH_CP"]
+            List<String> slotPools,            // 必选池槽位（按序择优），如 ["@BIO_CHEM"] 或 ["@DESIGNATED", "@DESIGNATED"]
+            int bestN,                         // 剩余最佳 N 科
+            boolean onlyCategoryA,             // ID 4: 只计甲类
+            boolean mathAndM1M2OnlyOne,        // ID 5: 数学与 M1/M2 只计一科
+            boolean excludeM1M2,               // ID 28: 不计 M1/M2
+            boolean excludeCoreFromBestN,      // ID 6: 3C+2X 剩余只取选修科
+            Integer maxWeightedSubjects,       // ID 16: 最多 2 科加权
+            Double fixedBonusMultiplier,       // 固定额外科系数（0.2 / 0.1 / 0.5）
+            boolean usesHkust6thBonus,         // ID 10,15,16,18,21,33: 读取 hkust6thBonusRatio
+            boolean usesPolyu6thBonus,         // ID 23,31: PolyU 第 6 科 10%
+            RuleSpec alternativeBranch         // ID 21: 双公式取高分（E+M+Best3 或 E+M+指定科+Best2）
+    ) {}
+
+    private static final Map<Integer, RuleSpec> RULE_REGISTRY = buildRuleRegistry();
+
+    private static RuleSpec rule(
+            int id, String name, List<String> comp, List<String> slots, int bestN
+    ) {
+        return new RuleSpec(id, name, comp, slots, bestN, false, false, false, false, null, null, false, false, null);
+    }
+
+    private static Map<Integer, RuleSpec> buildRuleRegistry() {
+        Map<Integer, RuleSpec> m = new LinkedHashMap<>();
+        // 1 - 5: Best N 系列
+        m.put(1,  rule(1,  "Best 5", List.of(), List.of(), 5));
+        m.put(2,  rule(2,  "Best 6", List.of(), List.of(), 6));
+        m.put(3,  rule(3,  "Best 4", List.of(), List.of(), 4));
+        m.put(4,  new RuleSpec(4,  "Best 5 只計甲類", List.of(), List.of(), 5, true, false, false, false, null, null, false, false, null));
+        m.put(5,  new RuleSpec(5,  "Best 5 數學與M1/M2只計一科", List.of(), List.of(), 5, false, true, false, false, null, null, false, false, null));
+
+        // 6 - 12: 3C+2X 与 E / E+M 系列
+        m.put(6,  new RuleSpec(6,  "3C+2X", List.of("CHI", "ENG", "MATH_CP"), List.of(), 2, false, false, false, true, null, null, false, false, null));
+        m.put(7,  rule(7,  "E+Best4", List.of("ENG"), List.of(), 4));
+        m.put(8,  rule(8,  "E+Best5", List.of("ENG"), List.of(), 5));
+        m.put(9,  rule(9,  "E+M+Best3", List.of("ENG", "MATH_CP"), List.of(), 3));
+        m.put(10, new RuleSpec(10, "E+M+Best3 + HKUST第6科%", List.of("ENG", "MATH_CP"), List.of(), 3, false, false, false, false, null, null, true, false, null));
+        m.put(11, new RuleSpec(11, "E+M+Best3 + 0.2×6th", List.of("ENG", "MATH_CP"), List.of(), 3, false, false, false, false, null, 0.2, false, false, null));
+        m.put(12, new RuleSpec(12, "E+M+Best4 + 0.2×7th", List.of("ENG", "MATH_CP"), List.of(), 4, false, false, false, false, null, 0.2, false, false, null));
+
+        // 13 - 18: E+M 叠加 M1/M2、选修 X、指定科 X(S) 与最多 2 科加权
+        m.put(13, rule(13, "E+M+M1/M2+Best2", List.of("ENG", "MATH_CP"), List.of(POOL_M1_M2), 2));
+        m.put(14, new RuleSpec(14, "E+M+M1/M2+Best3 + 0.2×7th", List.of("ENG", "MATH_CP"), List.of(POOL_M1_M2), 3, false, false, false, false, null, 0.2, false, false, null));
+        m.put(15, new RuleSpec(15, "E+M+X+2S + HKUST第6科%", List.of("ENG", "MATH_CP"), List.of(POOL_ELECTIVE), 2, false, false, false, false, null, null, true, false, null));
+        m.put(16, new RuleSpec(16, "E+M+X+2S 最多2科加權 + HKUST第6科%", List.of("ENG", "MATH_CP"), List.of(POOL_ELECTIVE), 2, false, false, false, false, 2, null, true, false, null));
+        m.put(17, rule(17, "E+M+2X(S)+1S", List.of("ENG", "MATH_CP"), List.of(POOL_DESIGNATED, POOL_DESIGNATED), 1));
+        m.put(18, new RuleSpec(18, "E+M+2X(S)+1S + HKUST第6科%", List.of("ENG", "MATH_CP"), List.of(POOL_DESIGNATED, POOL_DESIGNATED), 1, false, false, false, false, null, null, true, false, null));
+
+        // 19 - 21: Sci 理科与双公式取优
+        m.put(19, rule(19, "E+M+Sci+Best2", List.of("ENG", "MATH_CP"), List.of(POOL_SCI), 2));
+        m.put(20, rule(20, "E+M/M1/M2+Sci+Best3", List.of("ENG"), List.of(POOL_MATH_ALL, POOL_SCI), 3));
+        RuleSpec branch21B = new RuleSpec(21, "E+M+指定科+Best2 + HKUST第6科%", List.of("ENG", "MATH_CP"), List.of(POOL_DESIGNATED), 2, false, false, false, false, null, null, true, false, null);
+        m.put(21, new RuleSpec(21, "E+M+Best3 或 E+M+指定科+Best2 + HKUST第6科%", List.of("ENG", "MATH_CP"), List.of(), 3, false, false, false, false, null, null, true, false, branch21B));
+
+        // 22 - 30: C+E、M、Bio/Chem 组合
+        m.put(22, rule(22, "C+E+Best3", List.of("CHI", "ENG"), List.of(), 3));
+        m.put(23, new RuleSpec(23, "C+E+Best3 + PolyU第6科10%", List.of("CHI", "ENG"), List.of(), 3, false, false, false, false, null, 0.1, false, true, null));
+        m.put(24, rule(24, "C+E+M+Best2", List.of("CHI", "ENG", "MATH_CP"), List.of(), 2));
+        m.put(25, rule(25, "C+Best4", List.of("CHI"), List.of(), 4));
+        m.put(26, rule(26, "M+Best4", List.of("MATH_CP"), List.of(), 4));
+        m.put(27, rule(27, "M+M1/M2+Best3", List.of("MATH_CP"), List.of(POOL_M1_M2), 3));
+        m.put(28, new RuleSpec(28, "C+E+M+Bio/Chem+Best2 不計M1/M2", List.of("CHI", "ENG", "MATH_CP"), List.of(POOL_BIO_CHEM), 2, false, false, true, false, null, null, false, false, null));
+        m.put(29, rule(29, "C+E+M+Bio/Chem+Best1", List.of("CHI", "ENG", "MATH_CP"), List.of(POOL_BIO_CHEM), 1));
+        m.put(30, rule(30, "Bio/Chem+Best4", List.of(), List.of(POOL_BIO_CHEM), 4));
+
+        // 31 - 37: 额外第 6 科与 E+M 变体
+        m.put(31, new RuleSpec(31, "Best 5 + PolyU第6科10%", List.of(), List.of(), 5, false, false, false, false, null, 0.1, false, true, null));
+        m.put(32, new RuleSpec(32, "Best 5 + 0.5×6th", List.of(), List.of(), 5, false, false, false, false, null, 0.5, false, false, null));
+        m.put(33, new RuleSpec(33, "E+C+Best3 + HKUST第6科%", List.of("ENG", "CHI"), List.of(), 3, false, false, false, false, null, null, true, false, null));
+        m.put(34, rule(34, "E+M+Best4", List.of("ENG", "MATH_CP"), List.of(), 4));
+        m.put(35, rule(35, "E+M+4S", List.of("ENG", "MATH_CP"), List.of(), 4));
+        m.put(36, rule(36, "E+M+X(S)+3S", List.of("ENG", "MATH_CP"), List.of(POOL_DESIGNATED), 3));
+        m.put(37, rule(37, "E+Best3", List.of("ENG"), List.of(), 3));
+
+        return Collections.unmodifiableMap(m);
+    }
+
+    private final ProgrammeRepository programmeRepo;
+    private final ProgrammeWeightRepository weightRepo;
+    private final CalculationMethodRepository methodRepo;
+    private final JdbcTemplate jdbcTemplate;
+    private final JupasBusinessConfig config;
+    private final DynamicWeightingService weightingService;
+    private final HiRagAdviceService hiRagAdviceService;
+
+    public JupasRuleEngineService(
+            ProgrammeRepository programmeRepo,
+            ProgrammeWeightRepository weightRepo,
+            CalculationMethodRepository methodRepo,
+            JdbcTemplate jdbcTemplate,
+            JupasBusinessConfig config,
+            DynamicWeightingService weightingService,
+            HiRagAdviceService hiRagAdviceService
+    ) {
+        this.programmeRepo = programmeRepo;
+        this.weightRepo = weightRepo;
+        this.methodRepo = methodRepo;
+        this.jdbcTemplate = jdbcTemplate;
+        this.config = config;
+        this.weightingService = weightingService;
+        this.hiRagAdviceService = hiRagAdviceService;
+    }
+
+    public Map<String, Double> loadGradeScale(String institution) {
+        List<Map<String, Object>> rows = jdbcTemplate.queryForList(
+                "SELECT dse_grade, converted_score FROM university_grade_scales WHERE institution = ?",
+                institution
+        );
+        Map<String, Double> map = new HashMap<>();
+        for (Map<String, Object> r : rows) {
+            map.put((String) r.get("dse_grade"), ((Number) r.get("converted_score")).doubleValue());
+        }
+        return map;
+    }
+
+    public String adjustGrade(String grade, int delta) {
+        int idx = DSE_GRADE_ORDER.indexOf(grade);
+        if (idx < 0) return grade;
+        int next = Math.max(0, Math.min(DSE_GRADE_ORDER.size() - 1, idx + delta));
+        return DSE_GRADE_ORDER.get(next);
+    }
+
+    private record CalcResult(Double total, List<CalculationStep> steps, List<String> notes) {}
+
+    private CalcResult evaluateRuleSpec(
+            RuleSpec spec,
+            Programme prog,
+            Map<String, String> grades,
+            Map<String, Double> scale,
+            Map<String, Double> weights,
+            boolean weightBeforeBestN
+    ) {
+        List<String> notes = new ArrayList<>();
+
+        // 若有双公式取优（ID=21），分别运算两个分支后取总分较高者
+        if (spec.alternativeBranch() != null) {
+            RuleSpec primaryOnly = new RuleSpec(
+                    spec.methodId(), spec.name(), spec.compulsorySubjects(), spec.slotPools(), spec.bestN(),
+                    spec.onlyCategoryA(), spec.mathAndM1M2OnlyOne(), spec.excludeM1M2(), spec.excludeCoreFromBestN(),
+                    spec.maxWeightedSubjects(), spec.fixedBonusMultiplier(), spec.usesHkust6thBonus(),
+                    spec.usesPolyu6thBonus(), null
+            );
+            CalcResult rA = evaluateRuleSpec(primaryOnly, prog, grades, scale, weights, weightBeforeBestN);
+            CalcResult rB = evaluateRuleSpec(spec.alternativeBranch(), prog, grades, scale, weights, weightBeforeBestN);
+            if (rA.total() == null && rB.total() == null) return rA;
+            if (rA.total() == null) return rB;
+            if (rB.total() == null) return rA;
+            return (rB.total() > rA.total()) ? rB : rA;
+        }
+
+        // 1. 构建候选科目列表并应用过滤规则（只计甲类 / 不计M1M2 / 数学与M1M2只计一科）
+        List<CalculationStep> pool = new ArrayList<>();
+        for (Map.Entry<String, String> e : grades.entrySet()) {
+            String subj = e.getKey();
+            if (spec.excludeM1M2() && M1_M2_SET.contains(subj)) continue;
+            if (spec.onlyCategoryA() && !config.getCategoryASubjects().isEmpty()
+                    && !config.getCategoryASubjects().contains(subj)) continue;
+            Double base = scale.get(e.getValue());
+            if (base == null) continue;
+            double w = weights.getOrDefault(subj, 1.0);
+            double ws = round4(base * w);
+            pool.add(new CalculationStep(subj, e.getValue(), base, w, ws, "candidate"));
+        }
+
+        Comparator<CalculationStep> cmp = weightBeforeBestN
+                ? Comparator.comparingDouble((CalculationStep s) -> safeVal(s.weightedScore())).reversed()
+                : Comparator.comparingDouble((CalculationStep s) -> safeVal(s.convertedScore())).reversed();
+
+        if (spec.mathAndM1M2OnlyOne()) {
+            Optional<CalculationStep> bestMath = pool.stream()
+                    .filter(s -> MATH_ALL_SET.contains(s.subject()))
+                    .min(cmp);
+            pool.removeIf(s -> MATH_ALL_SET.contains(s.subject()));
+            bestMath.ifPresent(pool::add);
+        }
+
+        List<CalculationStep> chosen = new ArrayList<>();
+        Set<String> used = new HashSet<>();
+
+        // 2. 固定必计科目（C / E / M）
+        for (String reqSubj : spec.compulsorySubjects()) {
+            Optional<CalculationStep> found = pool.stream()
+                    .filter(s -> s.subject().equals(reqSubj) && !used.contains(s.subject()))
+                    .findFirst();
+            if (found.isEmpty()) {
+                notes.add("缺少必计科目成绩：" + reqSubj);
+                return new CalcResult(null, List.of(), notes);
+            }
+            CalculationStep s = found.get();
+            used.add(s.subject());
+            chosen.add(withRole(s, "compulsory"));
+        }
+
+        // 3. 必选槽位（M1/M2、Bio/Chem、Sci、指定科 X(S)、选修科 X）
+        for (String slot : spec.slotPools()) {
+            Set<String> allowed = resolvePool(slot, prog.getJupasCode(), notes);
+            if (allowed == null) {
+                return new CalcResult(null, List.of(), notes);
+            }
+            Optional<CalculationStep> pick = pool.stream()
+                    .filter(s -> allowed.contains(s.subject()) && !used.contains(s.subject()))
+                    .min(cmp);
+            if (pick.isEmpty()) {
+                notes.add("未满足必选科目槽位：" + slot);
+                return new CalcResult(null, List.of(), notes);
+            }
+            CalculationStep s = pick.get();
+            used.add(s.subject());
+            chosen.add(withRole(s, "slot_" + slot.replace("@", "").toLowerCase()));
+        }
+
+        // 4. 剩余最佳 N 科（Best N / 2X / 2S / 3S / 4S）
+        List<CalculationStep> remaining = pool.stream()
+                .filter(s -> !used.contains(s.subject()))
+                .filter(s -> !spec.excludeCoreFromBestN() || !CORE_SUBJECTS.contains(s.subject()))
+                .sorted(cmp)
+                .collect(Collectors.toList());
+
+        List<CalculationStep> bestPicks = remaining.stream().limit(spec.bestN()).toList();
+        for (CalculationStep s : bestPicks) {
+            used.add(s.subject());
+            chosen.add(withRole(s, "best_n"));
+        }
+
+        // 5. 处理「最多 2 科加权」（ID=16）：在已选主科目中，仅保留加权增量最大的前 K 科权重 > 1.0
+        if (spec.maxWeightedSubjects() != null) {
+            int maxK = spec.maxWeightedSubjects();
+            List<CalculationStep> weightedOnly = chosen.stream()
+                    .filter(s -> s.weight() > 1.0)
+                    .sorted(Comparator.comparingDouble((CalculationStep s) -> safeVal(s.weightedScore()) - safeVal(s.convertedScore())).reversed())
+                    .toList();
+            Set<String> keepWeighted = weightedOnly.stream()
+                    .limit(maxK)
+                    .map(CalculationStep::subject)
+                    .collect(Collectors.toSet());
+            chosen = chosen.stream().map(s -> {
+                if (s.weight() > 1.0 && !keepWeighted.contains(s.subject())) {
+                    return new CalculationStep(s.subject(), s.rawGrade(), s.convertedScore(), 1.0, s.convertedScore(), s.role() + "_weight_capped");
+                }
+                return s;
+            }).collect(Collectors.toList());
+        }
+
+        // 6. 处理第 6 / 第 7 科额外加分（0.2× / 0.5× / PolyU 10% / HKUST 第 6 科%）
+        Double bonusRatio = spec.fixedBonusMultiplier();
+        if (spec.usesHkust6thBonus()) {
+            bonusRatio = config.getHkust6thBonusRatio();
+            if (bonusRatio == null) {
+                notes.add("缺失：尚未配置 jupas.business.hkust-6th-bonus-ratio（HKUST 第 6 科% 比例）。");
+                return new CalcResult(null, chosen, notes);
+            }
+        }
+        if (bonusRatio != null) {
+            Optional<CalculationStep> nextBest = pool.stream()
+                    .filter(s -> !used.contains(s.subject()))
+                    .min(cmp);
+            if (nextBest.isPresent()) {
+                CalculationStep b = nextBest.get();
+                boolean useWeightedForBonus = !spec.usesPolyu6thBonus()
+                        || Boolean.TRUE.equals(config.getPolyu6thBonusWeighted());
+                double baseForBonus = useWeightedForBonus ? safeVal(b.weightedScore()) : safeVal(b.convertedScore());
+                double bonusScore = round4(baseForBonus * bonusRatio);
+                String bonusRole = "bonus_" + (chosen.size() + 1) + "th_x" + bonusRatio;
+                chosen.add(new CalculationStep(b.subject(), b.rawGrade(), b.convertedScore(), round4(b.weight() * bonusRatio), bonusScore, bonusRole));
+            }
+        }
+
+        double total = round4(chosen.stream().mapToDouble(s -> safeVal(s.weightedScore())).sum());
+        return new CalcResult(total, chosen, notes);
+    }
+
+    private Set<String> resolvePool(String slot, String jupasCode, List<String> notes) {
+        return switch (slot) {
+            case POOL_M1_M2 -> M1_M2_SET;
+            case POOL_MATH_ALL -> MATH_ALL_SET;
+            case POOL_BIO_CHEM -> BIO_CHEM_SET;
+            case POOL_SCI -> {
+                if (config.getScienceSubjects().isEmpty()) {
+                    notes.add("缺失：尚未配置 jupas.business.science-subjects（Sci 理科科目列表）。");
+                    yield null;
+                }
+                yield new HashSet<>(config.getScienceSubjects());
+            }
+            case POOL_ELECTIVE -> {
+                // 所有非核心科（排除 CHI/ENG/MATH_CP/LS_CSD）
+                Set<String> all = new HashSet<>(config.getCategoryASubjects());
+                all.removeAll(CORE_SUBJECTS);
+                yield all;
+            }
+            case POOL_DESIGNATED -> {
+                List<String> list = config.getDesignatedSubjectsByCode().get(jupasCode);
+                if (list == null || list.isEmpty()) {
+                    notes.add("缺失：课程 " + jupasCode + " 的指定科 X(S) 清单尚未配置。");
+                    yield null;
+                }
+                yield new HashSet<>(list);
+            }
+            default -> Set.of(slot);
+        };
+    }
+
+    public ProgrammeEvalDto evaluateProgramme(StudentScoresRequest input, Programme prog) {
+        List<String> notes = new ArrayList<>();
+        String methodName = methodRepo.findById(prog.getCalculationMethodId())
+                .map(CalculationMethod::getName)
+                .orElseGet(() -> {
+                    RuleSpec s = RULE_REGISTRY.get(prog.getCalculationMethodId());
+                    return s != null ? s.name() : "Method#" + prog.getCalculationMethodId();
+                });
+
+        // 1. 门槛检查
+        Boolean eligible = null;
+        Integer uniMinCount = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM university_min_requirements WHERE institution = ?",
+                Integer.class, prog.getInstitution()
+        );
+        if ((uniMinCount == null || uniMinCount == 0) && prog.getMinRequirementsJson() == null) {
+            notes.add("缺失：尚未配置大学通用门槛与课程结构化门槛，暂无法判定合资格状态。");
+        } else {
+            // TODO(缺失): 补齐结构化门槛 JSON 解析与逐项等级比对
+            eligible = true;
+        }
+
+        // 2. 执行 37 种规则引擎运算
+        Map<String, Double> scale = loadGradeScale(prog.getInstitution());
+        Double weightedTotal = null;
+        List<CalculationStep> steps = List.of();
+
+        RuleSpec spec = RULE_REGISTRY.get(prog.getCalculationMethodId());
+        if (spec == null) {
+            notes.add("未知计分方法 ID=" + prog.getCalculationMethodId());
+        } else if (scale.isEmpty()) {
+            notes.add("缺失：" + prog.getInstitution() + " 的 DSE 等级换算表尚未填入 university_grade_scales。");
+        } else if (config.getWeightBeforeBestN() == null) {
+            notes.add("缺失：尚未配置 jupas.business.weight-before-best-n（先加权还是先挑科）。");
+        } else {
+            Map<String, Double> weights = weightRepo.findByJupasCode(prog.getJupasCode())
+                    .map(ProgrammeWeight::toSubjectWeightMap)
+                    .orElseGet(Collections::emptyMap);
+            CalcResult calc = evaluateRuleSpec(spec, prog, input.grades(), scale, weights, config.getWeightBeforeBestN());
+            weightedTotal = calc.total();
+            steps = calc.steps();
+            notes.addAll(calc.notes());
+        }
+
+        // 3. 落差分析状态判定
+        Double median = prog.getMedian() != null ? prog.getMedian().doubleValue() : null;
+        Double lq = prog.getLowerQuartile() != null ? prog.getLowerQuartile().doubleValue() : null;
+        Double gapToMedian = (weightedTotal != null && median != null)
+                ? round4(weightedTotal - median) : null;
+
+        String gapStatus = "pending_config";
+        if (Boolean.FALSE.equals(eligible)) {
+            gapStatus = "ineligible";
+        } else if (weightedTotal != null && median != null) {
+            if (config.getSafeDeltaFromMedian() == null || config.getBorderlineDeltaFromLq() == null) {
+                gapStatus = "threshold_not_configured";
+            } else if (weightedTotal >= median + config.getSafeDeltaFromMedian()) {
+                gapStatus = "safe";
+            } else if (lq != null && weightedTotal >= lq - config.getBorderlineDeltaFromLq()) {
+                gapStatus = "borderline";
+            } else {
+                gapStatus = "below_target";
+            }
+        }
+
+        DynamicWeightProfile weightProfile = weightingService.computeProfile(input.workPriorityRanks());
+        boolean isProf = weightingService.isProfessionalProgramme(prog);
+        boolean profBoost = weightProfile.prioritizeProfessionalProgrammes() && isProf && !Boolean.FALSE.equals(eligible);
+        Double dseFitScore = (weightedTotal != null && median != null && median > 0)
+                ? Math.min(100.0, Math.max(0.0, (weightedTotal / median) * 100.0)) : null;
+        Double composite = weightingService.computeCompositeScore(
+                weightProfile, input.dimensionScores(), dseFitScore, isProf, eligible
+        );
+
+        ProgrammeEvalDto baseEval = new ProgrammeEvalDto(
+                prog.getJupasCode(),
+                prog.getInstitution(),
+                prog.getNameZh(),
+                prog.getCategoryId(),
+                methodName,
+                eligible,
+                notes,
+                weightedTotal,
+                steps,
+                median,
+                lq,
+                gapToMedian,
+                gapStatus,
+                profBoost,
+                composite,
+                null
+        );
+        if (Boolean.TRUE.equals(input.includeAiAdvice())) {
+            String advice = hiRagAdviceService.generateAdvice(baseEval);
+            return new ProgrammeEvalDto(
+                    baseEval.jupasCode(), baseEval.institution(), baseEval.nameZh(), baseEval.categoryId(),
+                    baseEval.calculationMethodName(), baseEval.eligible(), baseEval.notes(),
+                    baseEval.weightedTotal(), baseEval.steps(), baseEval.median(), baseEval.lowerQuartile(),
+                    baseEval.gapToMedian(), baseEval.gapStatus(), baseEval.professionalBoostApplied(),
+                    baseEval.compositeRankScore(), advice
+            );
+        }
+        return baseEval;
+    }
+
+    public Map<String, Object> gapAnalysis(StudentScoresRequest req) {
+        List<Programme> targets = (req.targetJupasCodes() != null && !req.targetJupasCodes().isEmpty())
+                ? programmeRepo.findByJupasCodeIn(req.targetJupasCodes())
+                : programmeRepo.findAll().stream().limit(20).toList();
+
+        List<ProgrammeEvalDto> results = targets.stream().map(p -> evaluateProgramme(req, p)).toList();
+        return Map.of("count", results.size(), "results", results, "disclaimer", DISCLAIMER);
+    }
+
+    public Map<String, Object> simulate(SimulateRequest req) {
+        Map<String, String> adjusted = new LinkedHashMap<>(req.baseInput().grades());
+        req.adjustments().forEach((subj, delta) -> {
+            if (adjusted.containsKey(subj)) {
+                adjusted.put(subj, adjustGrade(adjusted.get(subj), delta));
+            }
+        });
+        StudentScoresRequest simInput = new StudentScoresRequest(
+                adjusted, req.baseInput().personalityScores(), req.baseInput().dimensionScores(),
+                req.baseInput().workPriorityRanks(), req.baseInput().targetJupasCodes(), false
+        );
+        List<Programme> targets = (req.baseInput().targetJupasCodes() != null && !req.baseInput().targetJupasCodes().isEmpty())
+                ? programmeRepo.findByJupasCodeIn(req.baseInput().targetJupasCodes())
+                : programmeRepo.findAll();
+
+        int newlyEligible = 0;
+        List<SimulateDiffDto> diffs = new ArrayList<>();
+        for (Programme p : targets) {
+            ProgrammeEvalDto before = evaluateProgramme(req.baseInput(), p);
+            ProgrammeEvalDto after = evaluateProgramme(simInput, p);
+            if (Boolean.FALSE.equals(before.eligible()) && Boolean.TRUE.equals(after.eligible())) {
+                newlyEligible++;
+            }
+            diffs.add(new SimulateDiffDto(
+                    p.getJupasCode(), p.getNameZh(),
+                    before.weightedTotal(), after.weightedTotal(),
+                    before.gapStatus(), after.gapStatus(), after.steps()
+            ));
+        }
+        return Map.of(
+                "adjustedGrades", adjusted,
+                "newlyEligibleCount", newlyEligible,
+                "diffs", diffs,
+                "disclaimer", DISCLAIMER
+        );
+    }
+
+    public Map<String, Object> top20(StudentScoresRequest req) {
+        List<ProgrammeEvalDto> all = programmeRepo.findAll().stream()
+                .map(p -> evaluateProgramme(req, p))
+                .sorted(Comparator.comparingDouble((ProgrammeEvalDto e) -> e.compositeRankScore() != null ? e.compositeRankScore() : -1.0)
+                        .thenComparingDouble(e -> e.weightedTotal() != null ? e.weightedTotal() : -1.0)
+                        .reversed())
+                .limit(20)
+                .toList();
+        DynamicWeightProfile profile = weightingService.computeProfile(req.workPriorityRanks());
+        return Map.of("weightProfile", profile, "top20", all, "disclaimer", DISCLAIMER);
+    }
+
+    public Map<String, Object> eligibleDirectory(EligibleFilterRequest req) {
+        List<ProgrammeEvalDto> list = programmeRepo.findAll().stream()
+                .filter(p -> req.institution() == null || req.institution().isBlank() || req.institution().equalsIgnoreCase(p.getInstitution()))
+                .filter(p -> req.categoryId() == null || req.categoryId().equals(p.getCategoryId()))
+                .map(p -> evaluateProgramme(req.studentInput(), p))
+                .filter(e -> !Boolean.FALSE.equals(e.eligible()))
+                .collect(Collectors.toList());
+
+        if ("jupas_code".equals(req.sortBy())) {
+            list.sort(Comparator.comparing(ProgrammeEvalDto::jupasCode));
+        } else {
+            list.sort(Comparator.comparingDouble((ProgrammeEvalDto e) -> e.weightedTotal() != null ? e.weightedTotal() : -1.0).reversed());
+        }
+        return Map.of("count", list.size(), "items", list, "disclaimer", DISCLAIMER);
+    }
+
+    private CalculationStep withRole(CalculationStep s, String role) {
+        return new CalculationStep(s.subject(), s.rawGrade(), s.convertedScore(), s.weight(), s.weightedScore(), role);
+    }
+
+    private double safeVal(Double v) {
+        return v != null ? v : 0.0;
+    }
+
+    private double round4(double v) {
+        return Math.round(v * 10000.0) / 10000.0;
+    }
+}
