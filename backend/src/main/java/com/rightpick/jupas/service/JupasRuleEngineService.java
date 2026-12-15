@@ -60,6 +60,14 @@ public class JupasRuleEngineService {
 
     private static final Map<Integer, RuleSpec> RULE_REGISTRY = buildRuleRegistry();
 
+    // 在不修改 jupas_programmes 表的前提下，运行时纠偏 4 门公式 ID 与 remarkZh 不符的课程
+    private static final Map<String, Integer> PROGRAMME_METHOD_OVERRIDES = Map.of(
+            "JS5314", 10, // E+M+Best3 + HKUST第6科%（原表 34 多算1科）
+            "JS5316", 10, // E+M+Best3 + HKUST第6科%（原表 1）
+            "JS5317", 10, // E+M+Best3 + HKUST第6科%（原表 1）
+            "JS6107", 41  // 1.3×Bio/Chem + Best 5（原表 1 少算1科）
+    );
+
     private static RuleSpec rule(
             int id, String name, List<String> comp, List<String> slots, int bestN
     ) {
@@ -117,6 +125,12 @@ public class JupasRuleEngineService {
         m.put(35, rule(35, "E+M+4S", List.of("ENG", "MATH_CP"), List.of(), 4));
         m.put(36, rule(36, "E+M+X(S)+3S", List.of("ENG", "MATH_CP"), List.of(POOL_DESIGNATED), 3));
         m.put(37, rule(37, "E+Best3", List.of("ENG"), List.of(), 3));
+
+        // 38 - 41: 新增规则（4C+2X、理科专项及 HKU 牙医 Bio/Chem+Best5）
+        m.put(38, new RuleSpec(38, "4C+2X", List.of("CHI", "ENG", "MATH_CP"), List.of(), 3, false, false, false, false, null, null, false, false, null));
+        m.put(39, rule(39, "E+4Science", List.of("ENG"), List.of(POOL_SCI, POOL_SCI), 2));
+        m.put(40, rule(40, "C+E+3Science", List.of("CHI", "ENG"), List.of(POOL_SCI, POOL_SCI), 1));
+        m.put(41, rule(41, "Bio/Chem+Best5", List.of(), List.of(POOL_BIO_CHEM), 5));
 
         return Collections.unmodifiableMap(m);
     }
@@ -298,6 +312,9 @@ public class JupasRuleEngineService {
             }).collect(Collectors.toList());
         }
 
+        // 5b. 课程级互斥/封顶加权（如 JS1051 仅 1 科理科×2.5 + 1 科×1.5；CUHK 多科仅最佳 1 科或最多 3 科加权）
+        chosen = applyProgrammeWeightCaps(prog.getJupasCode(), chosen);
+
         // 6. 处理第 6 / 第 7 科额外加分（0.2× / 0.5× / PolyU 10% / HKUST 第 6 科%）
         Double bonusRatio = spec.fixedBonusMultiplier();
         if (spec.usesHkust6thBonus()) {
@@ -374,7 +391,8 @@ public class JupasRuleEngineService {
         Double maxPossibleScore = null;
         List<CalculationStep> steps = List.of();
 
-        RuleSpec spec = RULE_REGISTRY.get(prog.getCalculationMethodId());
+        int effectiveMethodId = PROGRAMME_METHOD_OVERRIDES.getOrDefault(prog.getJupasCode(), prog.getCalculationMethodId());
+        RuleSpec spec = RULE_REGISTRY.get(effectiveMethodId);
         if (spec == null) {
             notes.add("未知计分方法 ID=" + prog.getCalculationMethodId());
         } else if (scale.isEmpty()) {
@@ -392,9 +410,14 @@ public class JupasRuleEngineService {
             maxPossibleScore = computeMaxPossibleScore(spec, prog, scale, weights, config.getWeightBeforeBestN());
         }
 
-        // 3. 落差分析状态判定
+        // 3. 落差分析状态判定（若历史中位数为 0 但有 average_score 如 HKBU 15 门课，则自动用 average_score 兜底）
         Double median = (prog.getMedian() != null && prog.getMedian().doubleValue() > 0)
-                ? prog.getMedian().doubleValue() : null;
+                ? prog.getMedian().doubleValue()
+                : ((prog.getAverageScore() != null && prog.getAverageScore().doubleValue() > 0)
+                    ? prog.getAverageScore().doubleValue() : null);
+        if ((prog.getMedian() == null || prog.getMedian().doubleValue() <= 0) && median != null) {
+            notes.add("参考收分采用院校公布平均分（average_score=" + median + "）。");
+        }
         Double lq = (prog.getLowerQuartile() != null && prog.getLowerQuartile().doubleValue() > 0)
                 ? prog.getLowerQuartile().doubleValue() : null;
         Double gapToMedian = (weightedTotal != null && median != null)
@@ -562,7 +585,7 @@ public class JupasRuleEngineService {
             boolean weightBeforeBestN
     ) {
         Map<String, String> all5ss = new LinkedHashMap<>();
-        for (String s : List.of("CHI", "ENG", "MATH_CP", "MATH_M1", "BIO", "CHEM", "PHY", "ECON", "BAFS", "ICT", "HIST", "GEOG")) {
+        for (String s : List.of("CHI", "ENG", "MATH_CP", "MATH_M1", "BIO", "CHEM", "PHY", "ECON", "BAFS", "ICT", "DAT", "HMSC", "HIST", "CHIST", "GEOG", "CLIT", "LITENG", "VA", "MUSIC")) {
             all5ss.put(s, "5**");
         }
         List<String> desig = config.getDesignatedSubjectsByCode().get(prog.getJupasCode());
@@ -674,6 +697,67 @@ public class JupasRuleEngineService {
             list.sort(Comparator.comparingDouble((ProgrammeEvalDto e) -> e.selectivityPct() != null ? e.selectivityPct() : -1.0).reversed());
         }
         return Map.of("count", list.size(), "items", list, "disclaimer", DISCLAIMER);
+    }
+
+    private List<CalculationStep> applyProgrammeWeightCaps(String jupasCode, List<CalculationStep> chosen) {
+        if (jupasCode == null || chosen == null || chosen.isEmpty()) return chosen;
+        List<CalculationStep> res = new ArrayList<>(chosen);
+        switch (jupasCode) {
+            case "JS1051" -> {
+                // 选修一：生物/化学/物理 仅最佳 1 科 ×2.5，其余降为 ×1.5
+                res = capGroupWeight(res, Set.of("BIO", "CHEM", "PHY"), 1, 1.5);
+                // 选修二：其余候选中最多 1 科 ×1.5，多余降为 ×1.0
+                res = capGroupWeight(res, Set.of("BIO", "CHEM", "PHY", "GEOG", "MATH_M1", "MATH_M2"), 2, 1.0);
+            }
+            case "JS4238" -> res = capGroupWeight(res, Set.of("ECON", "CHEM", "PHY", "ICT"), 1, 1.0);
+            case "JS4252" -> res = capGroupWeight(res, Set.of("MATH_M1", "MATH_M2", "ECON", "CHEM", "PHY"), 1, 1.0);
+            case "JS4361" -> {
+                res = capGroupWeight(res, Set.of("CHI", "ENG"), 1, 1.0);
+                res = capGroupWeight(res, Set.of("ECON", "PHY", "ICT"), 1, 1.0);
+            }
+            case "JS4513" -> res = capGroupWeight(res, Set.of("BIO", "CHEM", "PHY"), 1, 1.0);
+            case "JS4537" -> res = capGroupWeight(res, Set.of("ECON", "BIO", "CHEM", "HMSC"), 1, 1.0);
+            case "JS4601" -> {
+                // 英文或数学仅 1 科 ×1.5，且全卷最多 3 科加权
+                res = capGroupWeight(res, Set.of("ENG", "MATH_CP"), 1, 1.0);
+                res = capTotalWeightedCount(res, 3);
+            }
+            case "JS4824" -> res = capGroupWeight(res, Set.of("MATH_M1", "MATH_M2", "ECON", "CHEM", "PHY"), 1, 1.0);
+            case "JS6107" -> res = capGroupWeight(res, Set.of("BIO", "CHEM"), 1, 1.0);
+            default -> {}
+        }
+        return res;
+    }
+
+    private List<CalculationStep> capGroupWeight(List<CalculationStep> steps, Set<String> group, int maxKeep, double fallbackWeight) {
+        List<CalculationStep> matching = steps.stream()
+                .filter(s -> group.contains(s.subject()) && s.weight() > fallbackWeight)
+                .sorted(Comparator.comparingDouble((CalculationStep s) -> safeVal(s.weightedScore()) - safeVal(s.convertedScore()) * fallbackWeight).reversed())
+                .toList();
+        if (matching.size() <= maxKeep) return steps;
+        Set<String> keep = matching.stream().limit(maxKeep).map(CalculationStep::subject).collect(Collectors.toSet());
+        return steps.stream().map(s -> {
+            if (group.contains(s.subject()) && s.weight() > fallbackWeight && !keep.contains(s.subject())) {
+                double newW = Math.min(s.weight(), fallbackWeight);
+                return new CalculationStep(s.subject(), s.rawGrade(), s.convertedScore(), newW, round4(safeVal(s.convertedScore()) * newW), s.role() + "_capped");
+            }
+            return s;
+        }).collect(Collectors.toList());
+    }
+
+    private List<CalculationStep> capTotalWeightedCount(List<CalculationStep> steps, int maxWeighted) {
+        List<CalculationStep> weighted = steps.stream()
+                .filter(s -> s.weight() > 1.0)
+                .sorted(Comparator.comparingDouble((CalculationStep s) -> safeVal(s.weightedScore()) - safeVal(s.convertedScore())).reversed())
+                .toList();
+        if (weighted.size() <= maxWeighted) return steps;
+        Set<String> keep = weighted.stream().limit(maxWeighted).map(CalculationStep::subject).collect(Collectors.toSet());
+        return steps.stream().map(s -> {
+            if (s.weight() > 1.0 && !keep.contains(s.subject())) {
+                return new CalculationStep(s.subject(), s.rawGrade(), s.convertedScore(), 1.0, s.convertedScore(), s.role() + "_weight_capped");
+            }
+            return s;
+        }).collect(Collectors.toList());
     }
 
     private CalculationStep withRole(CalculationStep s, String role) {

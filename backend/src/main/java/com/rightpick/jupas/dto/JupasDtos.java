@@ -1,7 +1,9 @@
 package com.rightpick.jupas.dto;
 
+import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.Size;
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 
@@ -10,12 +12,58 @@ public class JupasDtos {
     public static final String DISCLAIMER =
             "数据基于历年收生统计，仅供参考，最终收生要求及计分方法以各大学及 JUPAS 官方最新公布为准。";
 
+    /**
+     * 统一 API 响应包装（便于甲方前端统一处理成功与错误提示）
+     */
+    public record ApiResponse<T>(
+            String code,
+            String message,
+            T data,
+            String disclaimer
+    ) {
+        public static <T> ApiResponse<T> ok(T data) {
+            return new ApiResponse<>("OK", "success", data, DISCLAIMER);
+        }
+
+        public static <T> ApiResponse<T> error(String code, String message) {
+            return new ApiResponse<>(code, message, null, DISCLAIMER);
+        }
+    }
+
+    public record ProgrammeSummaryDto(
+            String jupasCode,
+            String institution,
+            String nameZh,
+            String nameEn,
+            Integer categoryId,
+            Integer calculationMethodId,
+            String calculationMethodName,
+            BigDecimal median,
+            BigDecimal lowerQuartile,
+            BigDecimal averageScore
+    ) {}
+
+    public record ProgrammeDetailDto(
+            String jupasCode,
+            String institution,
+            String nameZh,
+            String nameEn,
+            Integer categoryId,
+            Integer calculationMethodId,
+            String calculationMethodName,
+            BigDecimal upperQuartile,
+            BigDecimal median,
+            BigDecimal lowerQuartile,
+            BigDecimal averageScore,
+            String remarkZh,
+            String remarkEn,
+            Map<String, Double> subjectWeights
+    ) {}
+
     public record StudentScoresRequest(
             @NotEmpty Map<String, String> grades,
             Map<String, Double> personalityScores,
-            // 11 维度配合度分（0-100），用于按「佔重」表计算综合匹配分；可选
             Map<String, Double> dimensionScores,
-            // 工作元素重要性排序（数字越小越重要，例如 {"高薪": 1, "快樂": 2, "成為專業人士": 3}）
             Map<String, Integer> workPriorityRanks,
             @Size(max = 20) List<String> targetJupasCodes,
             Boolean includeAiAdvice
@@ -82,17 +130,22 @@ public class JupasDtos {
     ) {}
 
     public record DraftCreateRequest(
-            String jupasCode,
+            @NotBlank String jupasCode,
             String sourceUrl,
-            String payloadJson,
+            @NotBlank String payloadJson,
             String diffSummaryJson
     ) {}
 
+    public record DraftReviewRequest(
+            @NotBlank String action,   // APPROVE 或 REJECT
+            @NotBlank String reviewer
+    ) {}
+
     public record QuestionnaireSubmitRequest(
-            @jakarta.validation.constraints.NotBlank String email,
-            @jakarta.validation.constraints.NotBlank String firstName,
-            @jakarta.validation.constraints.NotBlank String lastName,
-            @jakarta.validation.constraints.NotBlank String maskedName,
+            @NotBlank String email,
+            @NotBlank String firstName,
+            @NotBlank String lastName,
+            @NotBlank String maskedName,
             String universityName,
             String sidPrefix,
             String programmeFullName,
@@ -118,10 +171,10 @@ public class JupasDtos {
     ) {}
 
     public record AiChatRequest(
-            @jakarta.validation.constraints.NotBlank String jupasCode,
+            @NotBlank String jupasCode,
             @NotEmpty Map<String, String> grades,
             Map<String, Integer> workPriorityRanks,
             List<AiChatMessage> history,
-            @jakarta.validation.constraints.NotBlank String question
+            @NotBlank String question
     ) {}
 }

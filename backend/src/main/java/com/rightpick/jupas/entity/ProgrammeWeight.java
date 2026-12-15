@@ -1,5 +1,7 @@
 package com.rightpick.jupas.entity;
 
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.persistence.*;
 import java.math.BigDecimal;
 import java.util.LinkedHashMap;
@@ -8,6 +10,8 @@ import java.util.Map;
 @Entity
 @Table(name = "jupas_weights")
 public class ProgrammeWeight {
+    private static final ObjectMapper MAPPER = new ObjectMapper();
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Integer id;
@@ -33,6 +37,9 @@ public class ProgrammeWeight {
     private BigDecimal chem = BigDecimal.ONE;
     private BigDecimal phy = BigDecimal.ONE;
 
+    @Column(name = "extra_weights_json", columnDefinition = "json")
+    private String extraWeightsJson;
+
     public String getJupasCode() { return jupasCode; }
 
     public Map<String, Double> toSubjectWeightMap() {
@@ -54,6 +61,22 @@ public class ProgrammeWeight {
         putIfPresent(map, "BIO", bio);
         putIfPresent(map, "CHEM", chem);
         putIfPresent(map, "PHY", phy);
+        if (extraWeightsJson != null && !extraWeightsJson.isBlank()) {
+            try {
+                Map<String, Double> extras = MAPPER.readValue(
+                        extraWeightsJson, new TypeReference<Map<String, Double>>() {}
+                );
+                if (extras != null) {
+                    extras.forEach((k, v) -> {
+                        if (k != null && v != null) {
+                            map.put(k.trim(), v);
+                        }
+                    });
+                }
+            } catch (Exception ignored) {
+                // ignore malformed JSON
+            }
+        }
         return map;
     }
 
