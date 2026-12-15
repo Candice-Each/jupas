@@ -721,10 +721,10 @@ public class JupasRuleEngineService {
         List<ProgrammeEvalDto> all;
         switch (mode) {
             case "best_fit" -> {
-                // 精准匹配（冲稳保）：约 6 冲（边缘冲刺）+ 8 稳（贴近中位数的稳阵）+ 6 保（高把握保底），不足 20 自动按综合匹配补齐
+                // 精准匹配（冲稳保）：约 6 冲 + 8 稳 + 6 保，每档内部均按综合匹配度（含六型人格与 11 维佔重）排序
                 List<ProgrammeEvalDto> chong = evaluated.stream()
                         .filter(e -> "borderline".equals(e.gapStatus()))
-                        .sorted(byBestToWorst)
+                        .sorted(byFit)
                         .limit(6)
                         .toList();
                 List<ProgrammeEvalDto> safeAll = evaluated.stream()
@@ -735,7 +735,7 @@ public class JupasRuleEngineService {
                             double r = safeVal(e.weightedTotal()) / Math.max(0.0001, safeVal(e.median()));
                             return r <= 1.12;
                         })
-                        .sorted(Comparator.comparingDouble(this::sweetSpotDistance).thenComparing(byBestToWorst))
+                        .sorted(byFit)
                         .limit(8)
                         .toList();
                 Set<String> picked = new LinkedHashSet<>();
@@ -748,7 +748,7 @@ public class JupasRuleEngineService {
                 }
                 List<ProgrammeEvalDto> bao = safeAll.stream()
                         .filter(e -> !picked.contains(e.jupasCode()))
-                        .sorted(byBestToWorst)
+                        .sorted(byFit)
                         .limit(Math.max(0, 20 - merged.size()))
                         .toList();
                 for (ProgrammeEvalDto e : bao) {

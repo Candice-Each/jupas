@@ -103,7 +103,15 @@
             <input type="checkbox" v-model="usePersonality" @change="runAll" />
             启用 JUPAS 六型人格匹配（W / S / C / I / R / E）
           </label>
-          <span v-if="usePersonality" class="muted">拖动滑块调整各项倾向分（0–100），实时融入综合匹配度</span>
+          <template v-if="usePersonality">
+            <button
+              v-for="pp in personalityPresets"
+              :key="pp.name"
+              class="quick-chip"
+              :disabled="loading"
+              @click="applyPersonalityPreset(pp.scores)"
+            >{{ pp.name }}</button>
+          </template>
         </div>
         <div v-if="usePersonality" class="personality-grid">
           <div v-for="t in personalityTraits" :key="t.code" class="trait-item">
@@ -117,7 +125,7 @@
               max="100"
               step="5"
               v-model.number="personalityScores[t.code]"
-              @change="runAll"
+              @input="onPersonalityInput"
             />
           </div>
         </div>
@@ -373,6 +381,23 @@ const personalityTraits = [
   { code: 'E', label: '领导开拓 (E)' }
 ]
 const personalityScores = reactive({ W: 70, S: 70, C: 70, I: 70, R: 70, E: 70 })
+const personalityPresets = [
+  { name: '探究理科型 (I/R高)', scores: { W: 40, S: 20, C: 30, I: 95, R: 90, E: 30 } },
+  { name: '商业领袖型 (E/W高)', scores: { W: 90, S: 60, C: 40, I: 50, R: 60, E: 95 } },
+  { name: '助人社科型 (S/C高)', scores: { W: 30, S: 95, C: 85, I: 40, R: 30, E: 40 } },
+  { name: '重置均衡',           scores: { W: 70, S: 70, C: 70, I: 70, R: 70, E: 70 } }
+]
+let personalityTimer = null
+function onPersonalityInput() {
+  if (personalityTimer) clearTimeout(personalityTimer)
+  personalityTimer = setTimeout(() => {
+    runAll()
+  }, 180)
+}
+function applyPersonalityPreset(scores) {
+  Object.assign(personalityScores, scores)
+  runAll()
+}
 const top20SortMode = ref('best_fit')
 const sortModes = [
   { value: 'best_fit',    label: '精准匹配（冲稳保）' },
