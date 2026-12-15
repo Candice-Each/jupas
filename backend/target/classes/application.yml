@@ -1,0 +1,81 @@
+server:
+  port: 8080
+
+spring:
+  datasource:
+    url: jdbc:mysql://localhost:3306/rightpick_jupas?useSSL=false&serverTimezone=Asia/Hong_Kong&characterEncoding=UTF-8
+    username: ${DB_USERNAME:root}
+    password: ${DB_PASSWORD:123456}
+  jpa:
+    hibernate:
+      ddl-auto: none
+    show-sql: false
+
+jupas:
+  business:
+    weight-before-best-n: true
+    hkust-6th-bonus-ratio: 0.05
+    polyu-6th-bonus-weighted: true
+    safe-delta-from-median: 0.0
+    borderline-delta-from-lq: 1.0
+    api-key-auth-enabled: false
+
+    # 独立 HiRAG 端点（留空时自动走下方 Agnes LLM）
+    hirag-endpoint: ""
+    hirag-api-key: ""
+
+    # Agnes API Hub (OpenAI 兼容接口，支持多 Key 自动容错)
+    llm-base-url: "https://apihub.agnes-ai.com/v1"
+    llm-model-name: "agnes-2.5-flash"
+    llm-api-keys:
+      - "sk-6ESdrpOlA90MtHm596savZPyy0AEl9l4JYbbxEaAeY4WiYOb"
+      - "sk-PX8OnyMjE9SIUxVcw9kvpfsRMILcdBE8oECVdpoHHIbYQxpr"
+
+    science-subjects:
+      - BIO
+      - CHEM
+      - PHY
+      - IS
+      - CS
+    category-a-subjects:
+      - CHI
+      - ENG
+      - MATH_CP
+      - MATH_M1
+      - MATH_M2
+      - CLIT
+      - LITENG
+      - CHIST
+      - ECON
+      - ERS
+      - GEOG
+      - HIST
+      - THS
+      - BIO
+      - CHEM
+      - PHY
+      - BAFS
+      - DAT
+      - ICT
+      - VA
+      - MUSIC
+      - PE
+    professional-programme-keywords:
+      - medicine
+      - 醫學
+      - law
+      - 法學
+      - physiotherapy
+      - 物理治療
+      - radiography
+      - 放射治療
+      - nursing
+      - 護理
+      - education
+      - 教育
+      - engineering
+      - 工程
+      - computer
+      - programming
+      - 計算
+    designated-subjects-by-code: {}

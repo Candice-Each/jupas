@@ -148,10 +148,21 @@ public class JupasRuleEngineService {
     }
 
     public Map<String, Double> loadGradeScale(String institution) {
+        return loadGradeScale(institution, "");
+    }
+
+    public Map<String, Double> loadGradeScale(String institution, String jupasCode) {
+        String code = (jupasCode == null) ? "" : jupasCode;
         List<Map<String, Object>> rows = jdbcTemplate.queryForList(
-                "SELECT dse_grade, converted_score FROM university_grade_scales WHERE institution = ?",
-                institution
+                "SELECT dse_grade, converted_score FROM university_grade_scales WHERE institution = ? AND jupas_code = ?",
+                institution, code
         );
+        if (rows.isEmpty() && !code.isEmpty()) {
+            rows = jdbcTemplate.queryForList(
+                    "SELECT dse_grade, converted_score FROM university_grade_scales WHERE institution = ? AND jupas_code = ''",
+                    institution
+            );
+        }
         Map<String, Double> map = new HashMap<>();
         for (Map<String, Object> r : rows) {
             map.put((String) r.get("dse_grade"), ((Number) r.get("converted_score")).doubleValue());
@@ -354,22 +365,13 @@ public class JupasRuleEngineService {
                     return s != null ? s.name() : "Method#" + prog.getCalculationMethodId();
                 });
 
-        // 1. 门槛检查
-        Boolean eligible = null;
-        Integer uniMinCount = jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM university_min_requirements WHERE institution = ?",
-                Integer.class, prog.getInstitution()
-        );
-        if ((uniMinCount == null || uniMinCount == 0) && prog.getMinRequirementsJson() == null) {
-            notes.add("缺失：尚未配置大学通用门槛与课程结构化门槛，暂无法判定合资格状态。");
-        } else {
-            // TODO(缺失): 补齐结构化门槛 JSON 解析与逐项等级比对
-            eligible = true;
-        }
+        // 1. 通用基本入学门槛检查（八大/都大标准 332A22 或 332A33：中3、英3、数2、至少2科选修达标）
+        Boolean eligible = checkBasicEntranceEligibility(prog.getInstitution(), input.grades(), notes);
 
         // 2. 执行 37 种规则引擎运算
-        Map<String, Double> scale = loadGradeScale(prog.getInstitution());
+        Map<String, Double> scale = loadGradeScale(prog.getInstitution(), prog.getJupasCode());
         Double weightedTotal = null;
+        Double maxPossibleScore = null;
         List<CalculationStep> steps = List.of();
 
         RuleSpec spec = RULE_REGISTRY.get(prog.getCalculationMethodId());
@@ -387,11 +389,14 @@ public class JupasRuleEngineService {
             weightedTotal = calc.total();
             steps = calc.steps();
             notes.addAll(calc.notes());
+            maxPossibleScore = computeMaxPossibleScore(spec, prog, scale, weights, config.getWeightBeforeBestN());
         }
 
         // 3. 落差分析状态判定
-        Double median = prog.getMedian() != null ? prog.getMedian().doubleValue() : null;
-        Double lq = prog.getLowerQuartile() != null ? prog.getLowerQuartile().doubleValue() : null;
+        Double median = (prog.getMedian() != null && prog.getMedian().doubleValue() > 0)
+                ? prog.getMedian().doubleValue() : null;
+        Double lq = (prog.getLowerQuartile() != null && prog.getLowerQuartile().doubleValue() > 0)
+                ? prog.getLowerQuartile().doubleValue() : null;
         Double gapToMedian = (weightedTotal != null && median != null)
                 ? round4(weightedTotal - median) : null;
 
@@ -412,12 +417,21 @@ public class JupasRuleEngineService {
 
         DynamicWeightProfile weightProfile = weightingService.computeProfile(input.workPriorityRanks());
         boolean isProf = weightingService.isProfessionalProgramme(prog);
-        boolean profBoost = weightProfile.prioritizeProfessionalProgrammes() && isProf && !Boolean.FALSE.equals(eligible);
-        Double dseFitScore = (weightedTotal != null && median != null && median > 0)
-                ? Math.min(100.0, Math.max(0.0, (weightedTotal / median) * 100.0)) : null;
+        boolean gradeCompetitive = "safe".equals(gapStatus) || "borderline".equals(gapStatus);
+        boolean profBoost = weightProfile.prioritizeProfessionalProgrammes() && isProf && gradeCompetitive;
+        Double dseFitScore = computeNormalizedDseFit(weightedTotal, median, lq);
         Double composite = weightingService.computeCompositeScore(
-                weightProfile, input.dimensionScores(), dseFitScore, isProf, eligible
+                weightProfile, input.dimensionScores(), dseFitScore, isProf && gradeCompetitive, eligible
         );
+
+        Double selectivityPct = null;
+        if (median != null && median > 0 && maxPossibleScore != null && maxPossibleScore > 0) {
+            if (median > maxPossibleScore * 1.02) {
+                notes.add("数据异常：历史中位数(" + median + ")高于当前权重下全5**满分(" + maxPossibleScore + ")，该课程在 jupas_weights 中可能缺少科目权重。");
+            } else {
+                selectivityPct = round4(Math.min(100.0, (median / maxPossibleScore) * 100.0));
+            }
+        }
 
         ProgrammeEvalDto baseEval = new ProgrammeEvalDto(
                 prog.getJupasCode(),
@@ -435,6 +449,8 @@ public class JupasRuleEngineService {
                 gapStatus,
                 profBoost,
                 composite,
+                maxPossibleScore,
+                selectivityPct,
                 null
         );
         if (Boolean.TRUE.equals(input.includeAiAdvice())) {
@@ -444,7 +460,7 @@ public class JupasRuleEngineService {
                     baseEval.calculationMethodName(), baseEval.eligible(), baseEval.notes(),
                     baseEval.weightedTotal(), baseEval.steps(), baseEval.median(), baseEval.lowerQuartile(),
                     baseEval.gapToMedian(), baseEval.gapStatus(), baseEval.professionalBoostApplied(),
-                    baseEval.compositeRankScore(), advice
+                    baseEval.compositeRankScore(), baseEval.maxPossibleScore(), baseEval.selectivityPct(), advice
             );
         }
         return baseEval;
@@ -496,16 +512,147 @@ public class JupasRuleEngineService {
         );
     }
 
+    private Double computeNormalizedDseFit(Double weightedTotal, Double median, Double lq) {
+        if (weightedTotal == null) return null;
+        Double ref = (median != null && median > 0) ? median : ((lq != null && lq > 0) ? lq : null);
+        if (ref == null) return null;
+
+        double ratio = weightedTotal / ref;
+        double score;
+        if (ratio >= 0.98 && ratio <= 1.08) {
+            // 最佳匹配区间（刚好达标至略高于中位数，1.03 为峰值 100 分）
+            score = 100.0 - Math.abs(ratio - 1.03) * 120.0;
+        } else if (ratio > 1.08 && ratio <= 1.25) {
+            // 稳阵偏高（轻微递减，避免高分学生被低分水课霸榜）
+            score = 94.0 - (ratio - 1.08) * 60.0;
+        } else if (ratio > 1.25) {
+            // 明显高分低就
+            score = Math.max(60.0, 83.8 - (ratio - 1.25) * 40.0);
+        } else if (lq != null && lq > 0 && weightedTotal >= lq) {
+            // 介于下四分位与中位数之间（合理冲刺区间）
+            double pos = (median != null && median > lq) ? (weightedTotal - lq) / (median - lq) : 0.5;
+            score = 78.0 + Math.max(0.0, Math.min(1.0, pos)) * 16.0;
+        } else if (ratio >= 0.90) {
+            // 略低于下四分位（边缘冲刺）
+            score = 65.0 + (ratio - 0.90) * 150.0;
+        } else {
+            // 明显未达标（大幅降权）
+            score = Math.max(0.0, ratio * 60.0);
+        }
+        return round4(Math.max(0.0, Math.min(100.0, score)));
+    }
+
+    private int statusRank(String status) {
+        if ("safe".equals(status)) return 3;
+        if ("borderline".equals(status)) return 2;
+        if ("below_target".equals(status)) return 1;
+        return 0;
+    }
+
+    private double sweetSpotDistance(ProgrammeEvalDto e) {
+        if (e.weightedTotal() == null || e.median() == null || e.median() <= 0) return 999.0;
+        return Math.abs((e.weightedTotal() / e.median()) - 1.03);
+    }
+
+    private Double computeMaxPossibleScore(
+            RuleSpec spec,
+            Programme prog,
+            Map<String, Double> scale,
+            Map<String, Double> weights,
+            boolean weightBeforeBestN
+    ) {
+        Map<String, String> all5ss = new LinkedHashMap<>();
+        for (String s : List.of("CHI", "ENG", "MATH_CP", "MATH_M1", "BIO", "CHEM", "PHY", "ECON", "BAFS", "ICT", "HIST", "GEOG")) {
+            all5ss.put(s, "5**");
+        }
+        List<String> desig = config.getDesignatedSubjectsByCode().get(prog.getJupasCode());
+        if (desig != null) {
+            for (String d : desig) all5ss.put(d, "5**");
+        }
+        return evaluateRuleSpec(spec, prog, all5ss, scale, weights, weightBeforeBestN).total();
+    }
+
     public Map<String, Object> top20(StudentScoresRequest req) {
-        List<ProgrammeEvalDto> all = programmeRepo.findAll().stream()
+        return top20(req, "selectivity");
+    }
+
+    public Map<String, Object> top20(StudentScoresRequest req, String sortMode) {
+        String mode = (sortMode == null || sortMode.isBlank()) ? "selectivity" : sortMode.toLowerCase(Locale.ROOT);
+        List<ProgrammeEvalDto> evaluated = programmeRepo.findAll().stream()
                 .map(p -> evaluateProgramme(req, p))
-                .sorted(Comparator.comparingDouble((ProgrammeEvalDto e) -> e.compositeRankScore() != null ? e.compositeRankScore() : -1.0)
-                        .thenComparingDouble(e -> e.weightedTotal() != null ? e.weightedTotal() : -1.0)
-                        .reversed())
+                .filter(e -> !Boolean.FALSE.equals(e.eligible()))
+                .filter(e -> e.weightedTotal() != null && e.median() != null && e.median() > 0 && e.selectivityPct() != null)
+                .toList();
+
+        List<ProgrammeEvalDto> realistic = evaluated.stream()
+                .filter(e -> "safe".equals(e.gapStatus()) || "borderline".equals(e.gapStatus())
+                        || (e.weightedTotal() / e.median()) >= 0.85)
+                .toList();
+        List<ProgrammeEvalDto> pool = realistic.size() >= 10 ? realistic : evaluated;
+
+        Comparator<ProgrammeEvalDto> comparator = switch (mode) {
+            case "best_fit" -> Comparator
+                    .comparingDouble((ProgrammeEvalDto e) -> e.compositeRankScore() != null ? e.compositeRankScore() : -1.0).reversed()
+                    .thenComparingDouble(this::sweetSpotDistance)
+                    .thenComparing(Comparator.comparingDouble((ProgrammeEvalDto e) -> e.selectivityPct() != null ? e.selectivityPct() : -1.0).reversed());
+            case "safe_first" -> Comparator
+                    .comparingInt((ProgrammeEvalDto e) -> "safe".equals(e.gapStatus()) ? 1 : 0).reversed()
+                    .thenComparing(Comparator.comparingDouble((ProgrammeEvalDto e) -> e.weightedTotal() / e.median()).reversed())
+                    .thenComparing(Comparator.comparingDouble((ProgrammeEvalDto e) -> e.selectivityPct() != null ? e.selectivityPct() : -1.0).reversed());
+            case "stretch" -> Comparator
+                    .comparingInt((ProgrammeEvalDto e) -> "borderline".equals(e.gapStatus()) ? 2 : ("below_target".equals(e.gapStatus()) ? 1 : 0)).reversed()
+                    .thenComparingDouble(e -> Math.abs(1.0 - (e.weightedTotal() / e.median())))
+                    .thenComparing(Comparator.comparingDouble((ProgrammeEvalDto e) -> e.selectivityPct() != null ? e.selectivityPct() : -1.0).reversed());
+            default -> // "selectivity": 最好到最坏（按录取门槛率 median/满分 从高到低，避免高分低就）
+                    Comparator.comparingDouble((ProgrammeEvalDto e) -> {
+                        double sel = e.selectivityPct() != null ? e.selectivityPct() : 0.0;
+                        double bonus = Boolean.TRUE.equals(e.professionalBoostApplied()) ? 5.0 : 0.0;
+                        return sel + bonus;
+                    }).reversed()
+                    .thenComparing(Comparator.comparingInt((ProgrammeEvalDto e) -> statusRank(e.gapStatus())).reversed())
+                    .thenComparingDouble(this::sweetSpotDistance);
+        };
+
+        List<ProgrammeEvalDto> all = pool.stream()
+                .sorted(comparator)
                 .limit(20)
                 .toList();
         DynamicWeightProfile profile = weightingService.computeProfile(req.workPriorityRanks());
-        return Map.of("weightProfile", profile, "top20", all, "disclaimer", DISCLAIMER);
+        return Map.of("sortMode", mode, "weightProfile", profile, "top20", all, "disclaimer", DISCLAIMER);
+    }
+
+    private int gradeRank(String g) {
+        if (g == null) return -1;
+        return DSE_GRADE_ORDER.indexOf(g.trim());
+    }
+
+    private Boolean checkBasicEntranceEligibility(String institution, Map<String, String> grades, List<String> notes) {
+        if (grades == null || grades.isEmpty()) return false;
+        boolean ok = true;
+        if (grades.containsKey("CHI") && gradeRank(grades.get("CHI")) < gradeRank("3")) {
+            notes.add("未达基本门槛：中国语文需达 Level 3");
+            ok = false;
+        }
+        if (grades.containsKey("ENG") && gradeRank(grades.get("ENG")) < gradeRank("3")) {
+            notes.add("未达基本门槛：英国语文需达 Level 3");
+            ok = false;
+        }
+        if (grades.containsKey("MATH_CP") && gradeRank(grades.get("MATH_CP")) < gradeRank("2")) {
+            notes.add("未达基本门槛：数学需达 Level 2");
+            ok = false;
+        }
+        // HKU/CUHK/HKUST/PolyU/CityU/HKBU/LU 普遍要求两科选修达 Level 3（其余如 EdUHK/HKMU 为 Level 2）
+        boolean reqElective3 = Set.of("HKU", "CUHK", "HKUST", "PolyU", "CityU", "HKBU", "LU").contains(institution);
+        int minElectiveRank = reqElective3 ? gradeRank("3") : gradeRank("2");
+        long qualifiedElectives = grades.entrySet().stream()
+                .filter(e -> !CORE_SUBJECTS.contains(e.getKey()))
+                .filter(e -> gradeRank(e.getValue()) >= minElectiveRank)
+                .count();
+        if (qualifiedElectives < 2) {
+            notes.add("未达基本门槛：需至少 2 科选修达 Level " + (reqElective3 ? "3" : "2"));
+            ok = false;
+        }
+        return ok;
     }
 
     public Map<String, Object> eligibleDirectory(EligibleFilterRequest req) {
@@ -516,10 +663,15 @@ public class JupasRuleEngineService {
                 .filter(e -> !Boolean.FALSE.equals(e.eligible()))
                 .collect(Collectors.toList());
 
-        if ("jupas_code".equals(req.sortBy())) {
-            list.sort(Comparator.comparing(ProgrammeEvalDto::jupasCode));
+        String sort = req.sortBy() == null ? "selectivity" : req.sortBy();
+        if ("best_fit".equals(sort)) {
+            list.sort(Comparator.comparingDouble((ProgrammeEvalDto e) -> e.compositeRankScore() != null ? e.compositeRankScore() : -1.0).reversed());
+        } else if ("institution".equals(sort)) {
+            list.sort(Comparator.comparing(ProgrammeEvalDto::institution)
+                    .thenComparing(Comparator.comparingDouble((ProgrammeEvalDto e) -> e.selectivityPct() != null ? e.selectivityPct() : -1.0).reversed()));
         } else {
-            list.sort(Comparator.comparingDouble((ProgrammeEvalDto e) -> e.weightedTotal() != null ? e.weightedTotal() : -1.0).reversed());
+            // 默认 selectivity：按录取门槛率从高到低
+            list.sort(Comparator.comparingDouble((ProgrammeEvalDto e) -> e.selectivityPct() != null ? e.selectivityPct() : -1.0).reversed());
         }
         return Map.of("count", list.size(), "items", list, "disclaimer", DISCLAIMER);
     }

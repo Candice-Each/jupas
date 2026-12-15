@@ -1,50 +1,158 @@
 package com.rightpick.jupas.service;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.rightpick.jupas.config.JupasBusinessConfig;
+import com.rightpick.jupas.dto.JupasDtos.AiChatMessage;
+import com.rightpick.jupas.dto.JupasDtos.CalculationStep;
 import com.rightpick.jupas.dto.JupasDtos.ProgrammeEvalDto;
-import org.springframework.http.*;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestTemplate;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 /**
- * HiRAG 追分建议客户端（根据老板确认：LLM 接入使用 HiRAG）
+ * 追分建议与多轮追问服务：
+ * - 优先调用独立 HiRAG 端点；未配置或异常时自动走 OpenAI 兼容 LLM（支持多 Key 故障切换）。
+ * - 超时时间提升至 60s，避免 LLM 生成较慢时触发超时。
  */
 @Service
 public class HiRagAdviceService {
 
     private final JupasBusinessConfig config;
-    private final RestTemplate restTemplate = new RestTemplate();
+    private final RestTemplate restTemplate;
 
     public HiRagAdviceService(JupasBusinessConfig config) {
         this.config = config;
+        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(10000);
+        factory.setReadTimeout(60000);
+        this.restTemplate = new RestTemplate(factory);
     }
 
     public String generateAdvice(ProgrammeEvalDto eval) {
-        if (config.getHiragEndpoint() == null || config.getHiragEndpoint().isBlank()) {
-            return null; // 未配置 jupas.business.hirag-endpoint 时静默留空
+        String systemPrompt = buildSystemContext(eval);
+        String userPrompt = "请用简洁中文（150字以内）给出针对这门课程最具体的追分科目建议与 Band A/B 排位策略。";
+        return askModel(systemPrompt, List.of(), userPrompt);
+    }
+
+    public String chatFollowUp(ProgrammeEvalDto eval, List<AiChatMessage> history, String question) {
+        String systemPrompt = buildSystemContext(eval);
+        return askModel(systemPrompt, history != null ? history : List.of(), question);
+    }
+
+    private String buildSystemContext(ProgrammeEvalDto eval) {
+        String stepDetail = (eval.steps() == null || eval.steps().isEmpty())
+                ? "暂无明细"
+                : eval.steps().stream()
+                .map(s -> String.format("%s(%s=%s×%s=%s)", s.subject(), s.rawGrade(), s.convertedScore(), s.weight(), s.weightedScore()))
+                .collect(Collectors.joining(", "));
+        return String.format(
+                "你是专业的香港 JUPAS 升学顾问（RightPick AI）。请严格基于以下已算出的真实数据回答，不要编造分数或公式：\n" +
+                "- 目标课程：%s %s (%s)\n" +
+                "- 计分公式：%s\n" +
+                "- 当前加权总分：%s（历年中位数：%s，下四分位：%s，与中位数落差：%s，状态：%s）\n" +
+                "- 计入科目明细：%s\n" +
+                "回答要求：简洁、客观、直接给可执行策略，支持用户连续追问。",
+                eval.institution(), eval.nameZh(), eval.jupasCode(),
+                eval.calculationMethodName(),
+                eval.weightedTotal(), eval.median(), eval.lowerQuartile(), eval.gapToMedian(), eval.gapStatus(),
+                stepDetail
+        );
+    }
+
+    private String askModel(String systemPrompt, List<AiChatMessage> history, String question) {
+        // 1. 若配置了独立 HiRAG 端点，优先走 HiRAG
+        if (config.getHiragEndpoint() != null && !config.getHiragEndpoint().isBlank()) {
+            String hiRagAns = callHiRag(systemPrompt, history, question);
+            if (hiRagAns != null) {
+                return hiRagAns;
+            }
         }
+
+        // 2. 走 OpenAI 兼容 LLM（Agnes API Hub，多 Key 容错）
+        if (config.getLlmBaseUrl() == null || config.getLlmBaseUrl().isBlank()
+                || config.getLlmApiKeys() == null || config.getLlmApiKeys().isEmpty()) {
+            return "尚未配置 LLM API Key。";
+        }
+        return callOpenAiCompatibleLlm(systemPrompt, history, question);
+    }
+
+    private String callHiRag(String systemPrompt, List<AiChatMessage> history, String question) {
         try {
-            String prompt = String.format(
-                    "你是香港 JUPAS 升学顾问。学生目标课程：%s %s (%s)，计分方式：%s，当前加权总分：%s，历年中位数：%s，状态：%s。请用简洁中文给出针对性的追分科目建议与排位策略。",
-                    eval.institution(), eval.nameZh(), eval.jupasCode(),
-                    eval.calculationMethodName(), eval.weightedTotal(), eval.median(), eval.gapStatus()
-            );
             HttpHeaders headers = new HttpHeaders();
             headers.setContentType(MediaType.APPLICATION_JSON);
             if (config.getHiragApiKey() != null && !config.getHiragApiKey().isBlank()) {
                 headers.setBearerAuth(config.getHiragApiKey());
             }
-            HttpEntity<Map<String, Object>> req = new HttpEntity<>(Map.of("query", prompt), headers);
-            ResponseEntity<Map> resp = restTemplate.postForEntity(config.getHiragEndpoint(), req, Map.class);
-            if (resp.getStatusCode().is2xxSuccessful() && resp.getBody() != null) {
-                Object ans = resp.getBody().getOrDefault("answer", resp.getBody().get("response"));
-                return ans != null ? ans.toString() : null;
+            StringBuilder merged = new StringBuilder(systemPrompt).append("\n");
+            for (AiChatMessage m : history) {
+                merged.append(m.role()).append(": ").append(m.content()).append("\n");
             }
-        } catch (Exception ex) {
-            return "HiRAG 暂不可用：" + ex.getMessage();
+            merged.append("user: ").append(question);
+            var req = new HttpEntity<>(Map.of("query", merged.toString()), headers);
+            ResponseEntity<JsonNode> resp = restTemplate.postForEntity(config.getHiragEndpoint(), req, JsonNode.class);
+            if (resp.getStatusCode().is2xxSuccessful() && resp.getBody() != null) {
+                JsonNode body = resp.getBody();
+                if (body.hasNonNull("answer")) return body.get("answer").asText();
+                if (body.hasNonNull("response")) return body.get("response").asText();
+            }
+        } catch (Exception ignored) {
+            // HiRAG 异常时自动回退到 Agnes LLM
         }
         return null;
+    }
+
+    private String callOpenAiCompatibleLlm(String systemPrompt, List<AiChatMessage> history, String question) {
+        String base = config.getLlmBaseUrl().replaceAll("/+$", "");
+        String url = base.endsWith("/chat/completions") ? base : base + "/chat/completions";
+
+        List<Map<String, String>> messages = new ArrayList<>();
+        messages.add(Map.of("role", "system", "content", systemPrompt));
+        // 保留最近 10 轮历史，控制上下文长度与响应速度
+        int start = Math.max(0, history.size() - 10);
+        for (int i = start; i < history.size(); i++) {
+            AiChatMessage m = history.get(i);
+            if (m != null && m.role() != null && m.content() != null && !m.content().isBlank()) {
+                String r = "assistant".equalsIgnoreCase(m.role()) ? "assistant" : "user";
+                messages.add(Map.of("role", r, "content", m.content()));
+            }
+        }
+        messages.add(Map.of("role", "user", "content", question));
+
+        Map<String, Object> payload = Map.of(
+                "model", config.getLlmModelName(),
+                "temperature", 0.4,
+                "messages", messages
+        );
+
+        String lastError = null;
+        for (String apiKey : config.getLlmApiKeys()) {
+            if (apiKey == null || apiKey.isBlank()) continue;
+            try {
+                HttpHeaders headers = new HttpHeaders();
+                headers.setContentType(MediaType.APPLICATION_JSON);
+                headers.setBearerAuth(apiKey.trim());
+
+                var req = new HttpEntity<>(payload, headers);
+                ResponseEntity<JsonNode> resp = restTemplate.postForEntity(url, req, JsonNode.class);
+                if (resp.getStatusCode().is2xxSuccessful() && resp.getBody() != null) {
+                    JsonNode content = resp.getBody().path("choices").path(0).path("message").path("content");
+                    if (!content.isMissingNode() && !content.isNull()) {
+                        return content.asText().trim();
+                    }
+                }
+            } catch (Exception ex) {
+                lastError = ex.getMessage();
+            }
+        }
+        return lastError != null ? ("AI 建议暂不可用：" + lastError) : null;
     }
 }

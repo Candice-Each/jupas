@@ -54,6 +54,8 @@ public class JupasDtos {
             String gapStatus,
             Boolean professionalBoostApplied,
             Double compositeRankScore,
+            Double maxPossibleScore,
+            Double selectivityPct,
             String aiAdvice
     ) {}
 
@@ -84,5 +86,42 @@ public class JupasDtos {
             String sourceUrl,
             String payloadJson,
             String diffSummaryJson
+    ) {}
+
+    public record QuestionnaireSubmitRequest(
+            @jakarta.validation.constraints.NotBlank String email,
+            @jakarta.validation.constraints.NotBlank String firstName,
+            @jakarta.validation.constraints.NotBlank String lastName,
+            @jakarta.validation.constraints.NotBlank String maskedName,
+            String universityName,
+            String sidPrefix,
+            String programmeFullName,
+            String jupasCode,
+            String entryYear,
+            String yearOfStudy,
+            String siblingsCount,
+            @NotEmpty Map<String, String> dseGrades,
+            Map<String, Integer> physicsTopics,
+            @NotEmpty Map<String, Integer> interestFields,
+            @NotEmpty Map<String, Integer> interestSubjects,
+            Map<String, Integer> uniOpinions,
+            Map<String, Integer> uniLifeGoals,
+            Map<String, Integer> deptOpinions,
+            @NotEmpty Map<String, Integer> workPriorities,
+            Map<String, Object> graduateSection,
+            Map<String, Integer> personalityRatings
+    ) {}
+
+    public record AiChatMessage(
+            String role,
+            String content
+    ) {}
+
+    public record AiChatRequest(
+            @jakarta.validation.constraints.NotBlank String jupasCode,
+            @NotEmpty Map<String, String> grades,
+            Map<String, Integer> workPriorityRanks,
+            List<AiChatMessage> history,
+            @jakarta.validation.constraints.NotBlank String question
     ) {}
 }

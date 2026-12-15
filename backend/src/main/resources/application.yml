@@ -8,21 +8,29 @@ spring:
     password: ${DB_PASSWORD:123456}
   jpa:
     hibernate:
-      ddl-auto: validate
+      ddl-auto: none
     show-sql: false
 
 jupas:
   business:
-    # TODO(待确认): 以下项留空时引擎会返回明确提示，填入后自动生效
-    weight-before-best-n:            # true=先加权再取Best N, false=先取Best N再加权
-    hkust-6th-bonus-ratio:           # HKUST 第6科% 具体比例
-    polyu-6th-bonus-weighted:        # PolyU 第6科10% 是否乘权重 (true/false)
-    safe-delta-from-median:          # 稳阵阈值（相对 median，如 0.0）
-    borderline-delta-from-lq:        # 边缘阈值（相对 lowerQuartile，如 1.0）
-    api-key-auth-enabled: false      # 接第三方上线前改为 true 并在 api_clients 表配置 Key
-    # HiRAG 服务配置（老板确认 LLM 用 HiRAG）
-    hirag-endpoint: ""               # 例如: http://localhost:8000/v1/hirag/query
+    weight-before-best-n: true
+    hkust-6th-bonus-ratio: 0.05
+    polyu-6th-bonus-weighted: true
+    safe-delta-from-median: 0.0
+    borderline-delta-from-lq: 1.0
+    api-key-auth-enabled: false
+
+    # 独立 HiRAG 端点（留空时自动走下方 Agnes LLM）
+    hirag-endpoint: ""
     hirag-api-key: ""
+
+    # Agnes API Hub (OpenAI 兼容接口，支持多 Key 自动容错)
+    llm-base-url: "https://apihub.agnes-ai.com/v1"
+    llm-model-name: "agnes-2.5-flash"
+    llm-api-keys:
+      - "sk-6ESdrpOlA90MtHm596savZPyy0AEl9l4JYbbxEaAeY4WiYOb"
+      - "sk-PX8OnyMjE9SIUxVcw9kvpfsRMILcdBE8oECVdpoHHIbYQxpr"
+
     science-subjects:
       - BIO
       - CHEM
@@ -52,7 +60,6 @@ jupas:
       - VA
       - MUSIC
       - PE
-    # 专业人士导向学科关键词（来自「佔重」表 23/6/2021 规则）
     professional-programme-keywords:
       - medicine
       - 醫學

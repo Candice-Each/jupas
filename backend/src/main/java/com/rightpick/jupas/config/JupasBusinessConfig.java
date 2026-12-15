@@ -18,8 +18,15 @@ public class JupasBusinessConfig {
     private Double safeDeltaFromMedian;
     private Double borderlineDeltaFromLq;
     private boolean apiKeyAuthEnabled = false;
+
+    // HiRAG 独立端点（可选，优先于通用 LLM）
     private String hiragEndpoint = "";
     private String hiragApiKey = "";
+
+    // OpenAI 兼容 LLM 配置（Agnes API Hub）
+    private String llmBaseUrl = "";
+    private String llmModelName = "agnes-2.5-flash";
+    private List<String> llmApiKeys = new ArrayList<>();
 
     private List<String> scienceSubjects = new ArrayList<>();
     private List<String> categoryASubjects = new ArrayList<>();
@@ -42,6 +49,12 @@ public class JupasBusinessConfig {
     public void setHiragEndpoint(String hiragEndpoint) { this.hiragEndpoint = hiragEndpoint; }
     public String getHiragApiKey() { return hiragApiKey; }
     public void setHiragApiKey(String hiragApiKey) { this.hiragApiKey = hiragApiKey; }
+    public String getLlmBaseUrl() { return llmBaseUrl; }
+    public void setLlmBaseUrl(String llmBaseUrl) { this.llmBaseUrl = llmBaseUrl; }
+    public String getLlmModelName() { return llmModelName; }
+    public void setLlmModelName(String llmModelName) { this.llmModelName = llmModelName; }
+    public List<String> getLlmApiKeys() { return llmApiKeys; }
+    public void setLlmApiKeys(List<String> llmApiKeys) { this.llmApiKeys = llmApiKeys; }
     public List<String> getScienceSubjects() { return scienceSubjects; }
     public void setScienceSubjects(List<String> scienceSubjects) { this.scienceSubjects = scienceSubjects; }
     public List<String> getCategoryASubjects() { return categoryASubjects; }

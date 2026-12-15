@@ -1,43 +1,101 @@
 <template>
   <div class="app-shell">
     <header class="topbar">
-      <h1>RightPick JUPAS 2.0</h1>
-      <p class="sub">37 种规则引擎 + 11 维度动态佔重 + ±1 分模拟器 + HiRAG 追分建议</p>
+      <div class="brand-row">
+        <div>
+          <h1 class="brand-title">
+            <span class="brand-right">Right</span><span class="brand-pick">Pick</span>
+            <span class="brand-ver">JUPAS 2.0</span>
+          </h1>
+          <p class="sub">37 种规则引擎 · 11 维度动态佔重 · 录取门槛排序 · AI 追分建议</p>
+        </div>
+        <span class="status-pill" :class="{ busy: loading }">
+          {{ loading ? '计算中...' : '引擎就绪' }}
+        </span>
+      </div>
     </header>
+
+    <div v-if="errorMsg" class="error-banner">
+      <span>{{ errorMsg }}</span>
+      <button class="btn-close" @click="errorMsg = ''">×</button>
+    </div>
 
     <!-- DSE 成绩输入 & ±1 模拟器面板 -->
     <section class="card">
       <div class="section-head">
-        <h2>DSE 成绩与 ±1 分微调面板（功能 B）</h2>
-        <button class="btn primary" @click="runAll" :disabled="loading">
-          {{ loading ? '计算中...' : '重新计算全库' }}
-        </button>
-      </div>
-      <div class="grades-grid">
-        <div v-for="(grade, subj) in grades" :key="subj" class="grade-chip">
-          <span class="subj-name">{{ subj }}</span>
-          <div class="stepper">
-            <button class="btn-mini" @click="adjustSubject(subj, -1)">-1</button>
-            <strong class="grade-val">{{ grade }}</strong>
-            <button class="btn-mini" @click="adjustSubject(subj, 1)">+1</button>
-          </div>
+        <h2>DSE 科目组合与成绩输入</h2>
+        <div class="head-actions">
+          <button class="btn" @click="clearSubjects" :disabled="loading || !subjectList.length">清空科目</button>
+          <button class="btn orange" @click="runAll" :disabled="loading || !subjectList.length">
+            {{ loading ? '计算中...' : '开始计算全库' }}
+          </button>
         </div>
       </div>
 
+      <!-- 常见 DSE 科目组合快捷切换（切换后可任意增删科目或改等级） -->
+      <div class="preset-bar">
+        <span class="priority-label">快捷科目组合：</span>
+        <button
+          v-for="p in subjectPresets"
+          :key="p.id"
+          :class="['preset-pill', { active: activePresetId === p.id }]"
+          :disabled="loading"
+          @click="applyPreset(p)"
+        >{{ p.name }}</button>
+      </div>
+
+      <!-- 自由添加科目与直接选择等级栏 -->
+      <div class="add-subject-bar">
+        <select v-model="newSubject" class="text-input">
+          <option value="" disabled>选择要添加的 DSE 科目...</option>
+          <option
+            v-for="opt in availableSubjects"
+            :key="opt.code"
+            :value="opt.code"
+          >{{ opt.label }} ({{ opt.code }})</option>
+        </select>
+        <select v-model="newGrade" class="text-input grade-select">
+          <option v-for="g in gradeOptions" :key="g" :value="g">{{ g }}</option>
+        </select>
+        <button class="btn blue" @click="addSubject" :disabled="!newSubject">添加科目</button>
+      </div>
+
+      <div v-if="subjectList.length" class="grades-grid">
+        <div v-for="subj in subjectList" :key="subj" class="grade-chip">
+          <div class="chip-top">
+            <span class="subj-name">{{ subjectLabel(subj) }}</span>
+            <button class="chip-del" title="移除该科目" @click="removeSubject(subj)">×</button>
+          </div>
+          <select
+            class="grade-inline-select full"
+            :value="grades[subj]"
+            :disabled="loading"
+            @change="onDirectGradeChange(subj, $event.target.value)"
+          >
+            <option v-for="g in gradeOptions" :key="g" :value="g">{{ g }}</option>
+          </select>
+        </div>
+      </div>
+      <p v-else class="empty-tip">尚未添加任何科目。请在上方选择你的 DSE 科目与等级（不预设科目），添加后点击「开始计算全库」。</p>
+
       <!-- 工作元素重要性排序（触发动态佔重） -->
       <div class="priority-bar">
-        <span class="subj-name">工作元素排位前 3（动态调整 11 维度佔重）：</span>
-        <label v-for="item in priorityOptions" :key="item" class="check-pill">
+        <span class="priority-label">工作元素排位前 3（动态调整 11 维佔重）：</span>
+        <label
+          v-for="item in priorityOptions"
+          :key="item"
+          class="check-pill"
+          :class="{ checked: selectedTopPriorities.includes(item) }"
+        >
           <input type="checkbox" :value="item" v-model="selectedTopPriorities" @change="runAll" />
           {{ item }}
         </label>
       </div>
-      <div v-if="weightProfile && weightProfile.triggeredRules?.length" class="sim-banner">
-        动态佔重生效（总重 {{ weightProfile.totalWeight }}）：{{ weightProfile.triggeredRules.join('；') }}
+
+      <div v-if="weightProfile && weightProfile.triggeredRules?.length" class="info-banner blue">
+        <strong>动态佔重生效</strong>（总重 {{ weightProfile.totalWeight }}）：{{ weightProfile.triggeredRules.join('；') }}
       </div>
-      <div v-if="simSummary" class="sim-banner">
-        动态模拟结果：调整后新增 <strong>{{ simSummary.newlyEligibleCount }}</strong> 个合资格课程。
-      </div>
+
     </section>
 
     <nav class="tabs">
@@ -48,16 +106,18 @@
         C. Top 20 与算式透视
       </button>
       <button :class="['tab', { active: activeTab === 'eligible' }]" @click="activeTab = 'eligible'">
-        D. 全合资格清单
+        D. 全合资格清单 ({{ eligibleItems.length }})
       </button>
     </nav>
 
     <!-- 功能 A -->
     <section v-if="activeTab === 'gap'" class="card">
       <div class="row-gap">
-        <label>意向 JUPAS 代码（逗号分隔，最多 20 个）：</label>
-        <input v-model="targetCodesText" class="text-input" placeholder="JS6004,JS6054,JS4412" />
+        <label class="field-label">意向 JUPAS 代码（逗号分隔，最多 20 个）：</label>
+        <input v-model="targetCodesText" class="text-input grow" placeholder="JS6004,JS6054,JS4412" />
+        <button class="btn blue" @click="runGapOnly" :disabled="loading">分析意向</button>
       </div>
+
       <table class="data-table" v-if="gapResults.length">
         <thead>
           <tr>
@@ -66,87 +126,170 @@
             <th>计分公式</th>
             <th>加权总分</th>
             <th>中位数 / 下四分位</th>
-            <th>状态与提示 / HiRAG 建议</th>
+            <th>状态与 AI 追分建议</th>
           </tr>
         </thead>
         <tbody>
           <tr v-for="item in gapResults" :key="item.jupasCode">
-            <td><strong>{{ item.jupasCode }}</strong></td>
-            <td>{{ item.institution }} · {{ item.nameZh }}</td>
+            <td><strong class="code-tag">{{ item.jupasCode }}</strong></td>
+            <td>
+              <span class="uni-tag">{{ item.institution }}</span>
+              {{ item.nameZh || item.jupasCode }}
+            </td>
             <td>{{ item.calculationMethodName }}</td>
-            <td>{{ item.weightedTotal ?? '待配置' }}</td>
+            <td><strong class="score-num">{{ item.weightedTotal ?? '待配置' }}</strong></td>
             <td>{{ item.median ?? '-' }} / {{ item.lowerQuartile ?? '-' }}</td>
             <td>
-              <span :class="['badge', item.gapStatus]">{{ item.gapStatus }}</span>
-              <span v-if="item.professionalBoostApplied" class="badge safe">专业导向优先</span>
+              <div class="status-row">
+                <span :class="['badge', item.gapStatus]">{{ formatStatus(item.gapStatus) }}</span>
+                <span v-if="item.professionalBoostApplied" class="badge orange-soft">专业优先</span>
+                <button
+                  class="btn-ai"
+                  @click="fetchAiAdvice(item)"
+                  :disabled="aiLoading[item.jupasCode]"
+                >
+                  {{ aiLoading[item.jupasCode] ? 'AI 生成中...' : (item.aiAdvice ? '重新生成建议' : 'AI 追分建议') }}
+                </button>
+              </div>
               <div v-for="(n, idx) in item.notes" :key="idx" class="note-line">{{ n }}</div>
-              <div v-if="item.aiAdvice" class="advice-box">HiRAG：{{ item.aiAdvice }}</div>
+              <div v-if="chatOpen[item.jupasCode] || item.aiAdvice" class="chat-panel">
+                <div class="chat-head">
+                  <span>RightPick AI 升学顾问（可连续追问）</span>
+                  <button class="chat-clear" @click="clearChat(item.jupasCode)">清空对话</button>
+                </div>
+                <div class="chat-messages">
+                  <div
+                    v-for="(m, midx) in getMessages(item)"
+                    :key="midx"
+                    :class="['chat-msg', m.role]"
+                  >
+                    <span class="msg-role">{{ m.role === 'user' ? '我' : 'AI' }}</span>
+                    <div class="msg-bubble">{{ m.content }}</div>
+                  </div>
+                  <div v-if="aiLoading[item.jupasCode]" class="chat-msg assistant">
+                    <span class="msg-role">AI</span>
+                    <div class="msg-bubble typing">思考中，正在结合你的 DSE 分数与历年收生数据分析...</div>
+                  </div>
+                </div>
+                <div class="quick-prompts">
+                  <button
+                    v-for="q in quickQuestions"
+                    :key="q"
+                    class="quick-chip"
+                    :disabled="aiLoading[item.jupasCode]"
+                    @click="sendFollowUp(item, q)"
+                  >{{ q }}</button>
+                </div>
+                <div class="chat-input-row">
+                  <input
+                    v-model="chatInputs[item.jupasCode]"
+                    class="chat-input"
+                    placeholder="继续追问，例如：英文升到 5* 后稳阵吗？"
+                    :disabled="aiLoading[item.jupasCode]"
+                    @keyup.enter="sendFollowUp(item)"
+                  />
+                  <button
+                    class="btn blue chat-send"
+                    :disabled="aiLoading[item.jupasCode] || !(chatInputs[item.jupasCode] || '').trim()"
+                    @click="sendFollowUp(item)"
+                  >发送</button>
+                </div>
+              </div>
             </td>
           </tr>
         </tbody>
       </table>
+      <p v-else class="empty-tip">暂无匹配课程，请检查上方 JUPAS 代码后点击「分析意向」。</p>
     </section>
 
     <!-- 功能 C -->
     <section v-if="activeTab === 'top20'" class="card">
-      <div v-for="item in top20Results" :key="item.jupasCode" class="prog-item">
-        <div class="prog-header" @click="toggleExpand(item.jupasCode)">
-          <div>
-            <strong>{{ item.jupasCode }}</strong> {{ item.institution }} · {{ item.nameZh }}
-            <span class="muted">（{{ item.calculationMethodName }}）</span>
-            <span v-if="item.professionalBoostApplied" class="badge safe">专业优先</span>
+      <div class="sort-mode-bar">
+        <span class="field-label">排序方案：</span>
+        <button
+          v-for="m in sortModes"
+          :key="m.value"
+          :class="['mode-pill', { active: top20SortMode === m.value }]"
+          :disabled="loading"
+          @click="changeTop20Mode(m.value)"
+        >{{ m.label }}</button>
+      </div>
+      <div v-if="top20Results.length">
+        <div v-for="(item, idx) in top20Results" :key="item.jupasCode" class="prog-item">
+          <div class="prog-header" @click="toggleExpand(item.jupasCode)">
+            <div class="prog-title">
+              <span class="rank-num">#{{ idx + 1 }}</span>
+              <strong class="code-tag">{{ item.jupasCode }}</strong>
+              <span class="uni-tag">{{ item.institution }}</span>
+              <span>{{ item.nameZh || item.jupasCode }}</span>
+              <span class="muted">（{{ item.calculationMethodName }}）</span>
+              <span v-if="item.professionalBoostApplied" class="badge orange-soft">专业优先</span>
+            </div>
+            <div class="prog-right">
+              <span :class="['badge', item.gapStatus]">{{ formatStatus(item.gapStatus) }}</span>
+              <span class="score-pill">
+                {{ item.weightedTotal ?? '-' }} / 中位 {{ item.median ?? '-' }}
+              </span>
+              <span v-if="item.selectivityPct != null" class="sel-pill">
+                门槛率 {{ Math.round(item.selectivityPct) }}%
+              </span>
+              <span v-if="item.compositeRankScore != null" class="fit-pill">
+                匹配 {{ item.compositeRankScore }}
+              </span>
+              <span class="link-toggle">{{ expanded[item.jupasCode] ? '收起算式 ▲' : '算式透视 ▼' }}</span>
+            </div>
           </div>
-          <div>
-            总分：<strong>{{ item.weightedTotal ?? '待配置' }}</strong>
-            <span class="link-toggle">{{ expanded[item.jupasCode] ? '收起算式' : '展开算式透视' }}</span>
+          <div v-if="expanded[item.jupasCode]" class="steps-box">
+            <table class="data-table" v-if="item.steps && item.steps.length">
+              <thead>
+                <tr><th>科目</th><th>原始等级</th><th>换算分</th><th>权重</th><th>加权分</th><th>角色</th></tr>
+              </thead>
+              <tbody>
+                <tr v-for="s in item.steps" :key="s.subject">
+                  <td><strong>{{ s.subject }}</strong></td>
+                  <td>{{ s.rawGrade }}</td>
+                  <td>{{ s.convertedScore }}</td>
+                  <td>×{{ s.weight }}</td>
+                  <td><strong class="score-num">{{ s.weightedScore }}</strong></td>
+                  <td><span class="badge">{{ s.role }}</span></td>
+                </tr>
+              </tbody>
+            </table>
+            <p v-else class="muted">{{ item.notes?.join('；') || '暂无算式明细' }}</p>
           </div>
-        </div>
-        <div v-if="expanded[item.jupasCode]" class="steps-box">
-          <table class="data-table" v-if="item.steps && item.steps.length">
-            <thead>
-              <tr><th>科目</th><th>原始等级</th><th>换算分</th><th>权重</th><th>加权分</th><th>角色</th></tr>
-            </thead>
-            <tbody>
-              <tr v-for="s in item.steps" :key="s.subject">
-                <td>{{ s.subject }}</td>
-                <td>{{ s.rawGrade }}</td>
-                <td>{{ s.convertedScore }}</td>
-                <td>×{{ s.weight }}</td>
-                <td>{{ s.weightedScore }}</td>
-                <td>{{ s.role }}</td>
-              </tr>
-            </tbody>
-          </table>
-          <p v-else class="muted">{{ item.notes?.join('；') || '暂无算式明细' }}</p>
         </div>
       </div>
+      <p v-else class="empty-tip">暂无推荐数据，请点击「重新计算全库」。</p>
     </section>
 
     <!-- 功能 D -->
     <section v-if="activeTab === 'eligible'" class="card">
       <div class="filter-bar">
-        <input v-model="filterInstitution" class="text-input" placeholder="按大学筛选（如 HKU / CUHK / LU）" />
-        <select v-model="sortBy" class="text-input">
-          <option value="weighted_total">按加权总分排序</option>
-          <option value="jupas_code">按 JUPAS 代码排序</option>
+        <input v-model="filterInstitution" class="text-input" placeholder="按大学筛选（如 HKU / CUHK / CityU）" />
+        <select v-model="sortBy" class="text-input" @change="loadEligible">
+          <option value="selectivity">按录取门槛率（高→低）</option>
+          <option value="best_fit">按综合匹配度（高→低）</option>
+          <option value="institution">按大学分组排序</option>
         </select>
-        <button class="btn" @click="loadEligible">筛选</button>
+        <button class="btn blue" @click="loadEligible" :disabled="loading">筛选</button>
       </div>
       <table class="data-table" v-if="eligibleItems.length">
         <thead>
-          <tr><th>JUPAS</th><th>大学</th><th>课程</th><th>计分法</th><th>加权总分</th><th>状态</th></tr>
+          <tr><th>JUPAS</th><th>大学</th><th>课程</th><th>计分法</th><th>总分 / 中位数</th><th>门槛率</th><th>状态</th></tr>
         </thead>
         <tbody>
           <tr v-for="item in eligibleItems" :key="item.jupasCode">
-            <td>{{ item.jupasCode }}</td>
-            <td>{{ item.institution }}</td>
-            <td>{{ item.nameZh }}</td>
+            <td><strong class="code-tag">{{ item.jupasCode }}</strong></td>
+            <td><span class="uni-tag">{{ item.institution }}</span></td>
+            <td>{{ item.nameZh || item.jupasCode }}</td>
             <td>{{ item.calculationMethodName }}</td>
-            <td>{{ item.weightedTotal ?? '待配置' }}</td>
-            <td>{{ item.gapStatus }}</td>
+            <td><strong class="score-num">{{ item.weightedTotal ?? '-' }}</strong> / {{ item.median ?? '-' }}</td>
+            <td>{{ item.selectivityPct != null ? Math.round(item.selectivityPct) + '%' : '-' }}</td>
+            <td><span :class="['badge', item.gapStatus]">{{ formatStatus(item.gapStatus) }}</span></td>
           </tr>
         </tbody>
       </table>
+      <p v-else class="empty-tip">当前筛选条件下暂无合资格课程。</p>
     </section>
 
     <footer class="disclaimer">
@@ -156,27 +299,135 @@
 </template>
 
 <script setup>
-import { reactive, ref, onMounted } from 'vue'
+import { reactive, ref, computed, onMounted } from 'vue'
 import { jupasApi } from './api/jupas'
 
 const activeTab = ref('gap')
 const loading = ref(false)
+const errorMsg = ref('')
 const disclaimer = ref('')
 const targetCodesText = ref('JS6004,JS6054,JS4412')
 const filterInstitution = ref('')
-const sortBy = ref('weighted_total')
+const sortBy = ref('selectivity')
+const top20SortMode = ref('selectivity')
+const sortModes = [
+  { value: 'selectivity', label: '高门槛优先（最好到最坏）' },
+  { value: 'best_fit',    label: '精准匹配（不高不低）' },
+  { value: 'safe_first',  label: '稳阵保底优先' },
+  { value: 'stretch',     label: '冲刺博一博' }
+]
 
 const priorityOptions = ['高薪', '成為專業人士', '快樂', '工作與生活平衡', '準時下班', '壓力低', '應用過往知識']
 const selectedTopPriorities = ref(['成為專業人士'])
 
-const grades = reactive({
-  CHI: '4',
-  ENG: '5',
-  MATH_CP: '4',
-  BIO: '5',
-  CHEM: '4',
-  PHY: '4'
-})
+const allSubjectCatalog = [
+  { code: 'CHI',     label: '中国语文' },
+  { code: 'ENG',     label: '英国语文' },
+  { code: 'MATH_CP', label: '数学' },
+  { code: 'LS_CSD',  label: '公民与社会发展' },
+  { code: 'MATH_M1', label: '数学 M1' },
+  { code: 'MATH_M2', label: '数学 M2' },
+  { code: 'PHY',     label: '物理' },
+  { code: 'CHEM',    label: '化学' },
+  { code: 'BIO',     label: '生物' },
+  { code: 'ECON',    label: '经济' },
+  { code: 'BAFS',    label: '企会财 BAFS' },
+  { code: 'ICT',     label: '资讯及通讯科技 ICT' },
+  { code: 'GEOG',    label: '地理' },
+  { code: 'HIST',    label: '历史' },
+  { code: 'CHIST',   label: '中国历史' },
+  { code: 'CLIT',    label: '中国文学' },
+  { code: 'LITENG',  label: '英语文学' },
+  { code: 'ERS',     label: '伦理与宗教' },
+  { code: 'THS',     label: '旅游与款待' },
+  { code: 'VA',      label: '视觉艺术' },
+  { code: 'MUSIC',   label: '音乐' },
+  { code: 'PE',      label: '体育' },
+  { code: 'DAT',     label: '设计与应用科技' }
+]
+const gradeOptions = ['5**', '5*', '5', '4', '3', '2', '1', 'U', 'Attained']
+
+const subjectPresets = [
+  {
+    id: 'default_sci',
+    name: '默认 · 经典理科 (物化生)',
+    grades: { CHI: '5', ENG: '5', MATH_CP: '5', PHY: '5', CHEM: '5', BIO: '5' }
+  },
+  {
+    id: 'eng_it',
+    name: '理工 / 工程 IT (M2+物+ICT)',
+    grades: { CHI: '5', ENG: '5', MATH_CP: '5', MATH_M2: '5', PHY: '5', ICT: '5' }
+  },
+  {
+    id: 'business',
+    name: '商科 / 金融 (M1+经济+BAFS)',
+    grades: { CHI: '5', ENG: '5', MATH_CP: '5', MATH_M1: '5', ECON: '5', BAFS: '5' }
+  },
+  {
+    id: 'arts_law',
+    name: '文社 / 法政 (中史+世史+地理)',
+    grades: { CHI: '5', ENG: '5', MATH_CP: '5', CHIST: '5', HIST: '5', GEOG: '5' }
+  },
+  {
+    id: 'med_top',
+    name: '医科组合 (物化生+M2)',
+    grades: { CHI: '5', ENG: '5', MATH_CP: '5', MATH_M2: '5', BIO: '5', CHEM: '5', PHY: '5' }
+  }
+]
+
+const activePresetId = ref('default_sci')
+const grades = reactive({ ...subjectPresets[0].grades })
+
+function applyPreset(preset) {
+  activePresetId.value = preset.id
+  Object.keys(grades).forEach(k => delete grades[k])
+  Object.assign(grades, preset.grades)
+  simSummary.value = null
+  runAll()
+}
+const newSubject = ref('')
+const newGrade = ref('5')
+
+const subjectList = computed(() => Object.keys(grades))
+const availableSubjects = computed(() => allSubjectCatalog.filter(s => !(s.code in grades)))
+
+function subjectLabel(code) {
+  const found = allSubjectCatalog.find(s => s.code === code)
+  return found ? `${found.label} (${code})` : code
+}
+
+function addSubject() {
+  if (!newSubject.value) return
+  grades[newSubject.value] = newGrade.value
+  newSubject.value = ''
+  activePresetId.value = 'custom'
+}
+
+function removeSubject(code) {
+  delete grades[code]
+  activePresetId.value = 'custom'
+  if (!subjectList.value.length) {
+    gapResults.value = []
+    top20Results.value = []
+    eligibleItems.value = []
+    simSummary.value = null
+  }
+}
+
+function clearSubjects() {
+  Object.keys(grades).forEach(k => delete grades[k])
+  activePresetId.value = 'custom'
+  gapResults.value = []
+  top20Results.value = []
+  eligibleItems.value = []
+  simSummary.value = null
+}
+
+function onDirectGradeChange(subj, val) {
+  grades[subj] = val
+  activePresetId.value = 'custom'
+  runAll()
+}
 
 const gapResults = ref([])
 const top20Results = ref([])
@@ -184,9 +435,43 @@ const eligibleItems = ref([])
 const weightProfile = ref(null)
 const simSummary = ref(null)
 const expanded = reactive({})
+const aiLoading = reactive({})
+const chatOpen = reactive({})
+const chatHistories = reactive({})
+const chatInputs = reactive({})
+const quickQuestions = [
+  '哪一科升一级性价比最高？',
+  '放 Band A 还是 Band B 更稳？',
+  '面试和备选课程怎么搭配？'
+]
 
-function buildInput() {
-  const codes = targetCodesText.value.split(',').map(s => s.trim()).filter(Boolean).slice(0, 20)
+function getMessages(item) {
+  const code = item.jupasCode
+  if (!chatHistories[code]) {
+    chatHistories[code] = item.aiAdvice ? [{ role: 'assistant', content: item.aiAdvice }] : []
+  }
+  return chatHistories[code]
+}
+
+function clearChat(code) {
+  chatHistories[code] = []
+  chatOpen[code] = false
+}
+
+function formatStatus(status) {
+  const map = {
+    safe: '稳阵',
+    borderline: '边缘冲刺',
+    below_target: '暂未达标',
+    ineligible: '不合资格',
+    pending_config: '待补数据',
+    threshold_not_configured: '待配阈值'
+  }
+  return map[status] || status || '-'
+}
+
+function buildInput(includeAi = false, overrideCodes = null) {
+  const codes = overrideCodes ?? targetCodesText.value.split(',').map(s => s.trim()).filter(Boolean).slice(0, 20)
   const workPriorityRanks = {}
   selectedTopPriorities.value.forEach((p, idx) => { workPriorityRanks[p] = idx + 1 })
   return {
@@ -195,17 +480,34 @@ function buildInput() {
     dimensionScores: null,
     workPriorityRanks,
     targetJupasCodes: codes,
-    includeAiAdvice: true
+    includeAiAdvice: includeAi
+  }
+}
+
+async function runGapOnly() {
+  if (!subjectList.value.length) { errorMsg.value = '请先添加至少一门 DSE 科目成绩。'; return }
+  loading.value = true
+  errorMsg.value = ''
+  try {
+    const gapRes = await jupasApi.gapAnalysis(buildInput(false))
+    gapResults.value = gapRes.results || []
+    disclaimer.value = gapRes.disclaimer || disclaimer.value
+  } catch (err) {
+    errorMsg.value = '意向分析失败：' + (err?.response?.data?.message || err.message || '请确认后端 8080 端口运行中')
+  } finally {
+    loading.value = false
   }
 }
 
 async function runAll() {
+  if (!subjectList.value.length) { errorMsg.value = '请先添加至少一门 DSE 科目成绩。'; return }
   loading.value = true
+  errorMsg.value = ''
   try {
-    const input = buildInput()
+    const input = buildInput(false)
     const [gapRes, topRes] = await Promise.all([
       jupasApi.gapAnalysis(input),
-      jupasApi.top20(input)
+      jupasApi.top20(input, top20SortMode.value)
     ])
     gapResults.value = gapRes.results || []
     top20Results.value = topRes.top20 || []
@@ -213,34 +515,117 @@ async function runAll() {
     disclaimer.value = gapRes.disclaimer || ''
     await loadEligible()
   } catch (err) {
-    console.error('API 调用失败，请确认 Java 后端已在 8080 端口启动', err)
+    errorMsg.value = 'API 调用失败：' + (err?.response?.data?.message || err.message || '请确认 Java 后端已在 8080 端口启动')
   } finally {
     loading.value = false
   }
 }
 
+async function fetchAiAdvice(item) {
+  const code = item.jupasCode
+  chatOpen[code] = true
+  aiLoading[code] = true
+  errorMsg.value = ''
+  try {
+    const res = await jupasApi.gapAnalysis(buildInput(true, [code]))
+    const updated = res.results?.[0]
+    const ans = updated?.aiAdvice || '未返回建议，请检查 LLM 配置。'
+    item.aiAdvice = ans
+    chatHistories[code] = [{ role: 'assistant', content: ans }]
+  } catch (err) {
+    errorMsg.value = `生成 ${code} AI 建议失败：` + (err?.response?.data?.message || err.message)
+  } finally {
+    aiLoading[code] = false
+  }
+}
+
+async function sendFollowUp(item, presetQuestion = null) {
+  const code = item.jupasCode
+  const q = (presetQuestion ?? chatInputs[code] ?? '').trim()
+  if (!q || aiLoading[code]) return
+
+  chatOpen[code] = true
+  const history = [...getMessages(item)]
+  chatHistories[code].push({ role: 'user', content: q })
+  if (!presetQuestion) chatInputs[code] = ''
+
+  aiLoading[code] = true
+  errorMsg.value = ''
+  try {
+    const workPriorityRanks = {}
+    selectedTopPriorities.value.forEach((p, idx) => { workPriorityRanks[p] = idx + 1 })
+    const res = await jupasApi.aiChat({
+      jupasCode: code,
+      grades: { ...grades },
+      workPriorityRanks,
+      history,
+      question: q
+    })
+    chatHistories[code].push({ role: 'assistant', content: res.answer || '暂未收到回复。' })
+  } catch (err) {
+    const msg = err?.response?.data?.message || err.message
+    chatHistories[code].push({ role: 'assistant', content: '追问失败：' + msg })
+  } finally {
+    aiLoading[code] = false
+  }
+}
+
 async function adjustSubject(subj, delta) {
+  if (loading.value) return
+  loading.value = true
+  errorMsg.value = ''
   try {
     const res = await jupasApi.simulate({
-      baseInput: buildInput(),
+      baseInput: buildInput(false),
       adjustments: { [subj]: delta }
     })
     Object.assign(grades, res.adjustedGrades)
     simSummary.value = { newlyEligibleCount: res.newlyEligibleCount }
-    await runAll()
+    const input = buildInput(false)
+    const [gapRes, topRes] = await Promise.all([
+      jupasApi.gapAnalysis(input),
+      jupasApi.top20(input, top20SortMode.value)
+    ])
+    gapResults.value = gapRes.results || []
+    top20Results.value = topRes.top20 || []
+    weightProfile.value = topRes.weightProfile || null
+    await loadEligible()
   } catch (err) {
-    console.error('模拟调用失败', err)
+    errorMsg.value = '模拟调用失败：' + (err?.response?.data?.message || err.message)
+  } finally {
+    loading.value = false
   }
 }
 
 async function loadEligible() {
-  const res = await jupasApi.eligible({
-    studentInput: buildInput(),
-    institution: filterInstitution.value || null,
-    categoryId: null,
-    sortBy: sortBy.value
-  })
-  eligibleItems.value = res.items || []
+  try {
+    const res = await jupasApi.eligible({
+      studentInput: buildInput(false),
+      institution: filterInstitution.value || null,
+      categoryId: null,
+      sortBy: sortBy.value
+    })
+    eligibleItems.value = res.items || []
+  } catch (err) {
+    errorMsg.value = '筛选合资格清单失败：' + (err?.response?.data?.message || err.message)
+  }
+}
+
+
+async function changeTop20Mode(mode) {
+  top20SortMode.value = mode
+  if (!subjectList.value.length) return
+  loading.value = true
+  errorMsg.value = ''
+  try {
+    const topRes = await jupasApi.top20(buildInput(false), mode)
+    top20Results.value = topRes.top20 || []
+    weightProfile.value = topRes.weightProfile || weightProfile.value
+  } catch (err) {
+    errorMsg.value = '切换排序方案失败：' + (err?.response?.data?.message || err.message)
+  } finally {
+    loading.value = false
+  }
 }
 
 function toggleExpand(code) {
@@ -251,41 +636,597 @@ onMounted(runAll)
 </script>
 
 <style scoped>
-.app-shell { max-width: 1080px; margin: 0 auto; padding: 24px 16px; font-family: system-ui, -apple-system, sans-serif; color: #1f2937; }
-.topbar { margin-bottom: 20px; }
-.topbar h1 { margin: 0 0 4px; font-size: 24px; }
-.sub { margin: 0; color: #6b7280; font-size: 14px; }
-.card { background: #fff; border: 1px solid #e5e7eb; border-radius: 12px; padding: 16px 20px; margin-bottom: 16px; }
-.section-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
-.section-head h2 { margin: 0; font-size: 16px; }
-.grades-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
-.grade-chip { background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 8px; padding: 10px; display: flex; flex-direction: column; gap: 6px; }
-.subj-name { font-size: 12px; color: #6b7280; }
+:global(body) {
+  margin: 0;
+  background: #f7fafc;
+  color: #1e293b;
+}
+
+.app-shell {
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 20px 16px 36px;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+/* RightPick 品牌顶栏：干净白底 + 珊瑚粉橙(#F28482)到天蓝(#3DA5D9)渐变顶边 */
+.topbar {
+  background: #ffffff;
+  border: 1px solid #e2edf5;
+  border-top: 4px solid transparent;
+  border-image: linear-gradient(90deg, #f28482 0%, #8e8bb2 50%, #3da5d9 100%) 1;
+  border-radius: 14px;
+  padding: 20px 24px;
+  margin-bottom: 18px;
+  box-shadow: 0 6px 20px rgba(61, 165, 217, 0.08);
+}
+.brand-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+.brand-title {
+  white-space: nowrap;
+  margin: 0 0 4px;
+  font-size: 28px;
+  font-weight: 500;
+  letter-spacing: 0.4px;
+  display: flex;
+  align-items: baseline;
+  gap: 0;
+}
+.brand-right { color: #f28482; }
+.brand-pick { color: #3da5d9; }
+.brand-ver {
+  margin-left: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #3da5d9;
+  background: #eef8fd;
+  border: 1px solid #bae2f6;
+  padding: 2px 9px;
+  border-radius: 999px;
+}
+.sub { margin: 0; color: #64748b; font-size: 13.5px; }
+
+.status-pill {
+  background: #eef8fd;
+  border: 1px solid #bae2f6;
+  color: #2185b8;
+  padding: 5px 13px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.status-pill.busy {
+  background: #fff2f2;
+  border-color: #fbc5c4;
+  color: #e06765;
+}
+
+.error-banner {
+  background: #fff2f2;
+  border: 1px solid #f7b8b6;
+  color: #c94a48;
+  padding: 10px 14px;
+  border-radius: 10px;
+  margin-bottom: 14px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 13px;
+}
+.btn-close {
+  border: none;
+  background: transparent;
+  color: #c94a48;
+  font-size: 18px;
+  cursor: pointer;
+}
+
+.card {
+  background: #ffffff;
+  border: 1px solid #e2edf5;
+  border-radius: 14px;
+  padding: 18px 20px;
+  margin-bottom: 16px;
+  box-shadow: 0 2px 10px rgba(61, 165, 217, 0.05);
+}
+.section-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 14px;
+}
+.section-head h2 {
+  margin: 0;
+  font-size: 16px;
+  color: #1e293b;
+  border-left: 4px solid #f28482;
+  padding-left: 10px;
+}
+
+.preset-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px dashed #d5ebf7;
+}
+.preset-pill {
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid #bae2f6;
+  background: #ffffff;
+  color: #2185b8;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.preset-pill:hover:not(:disabled) {
+  background: #eef8fd;
+  border-color: #3da5d9;
+}
+.preset-pill.active {
+  background: #f28482;
+  border-color: #e86f6d;
+  color: #ffffff;
+}
+.head-actions { display: flex; gap: 8px; align-items: center; }
+.add-subject-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 12px;
+}
+.grade-select { min-width: 110px; }
+.chip-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+.chip-del {
+  border: none;
+  background: transparent;
+  color: #94a3b8;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 2px;
+}
+.chip-del:hover { color: #e06765; }
+.grade-inline-select.full { width: 100%; }
+.grade-inline-select {
+  border: 1px solid #f7b8b6;
+  background: #ffffff;
+  color: #e06765;
+  font-weight: 700;
+  font-size: 14px;
+  border-radius: 6px;
+  padding: 3px 6px;
+  text-align: center;
+  cursor: pointer;
+}
+.grades-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(152px, 1fr));
+  gap: 10px;
+}
+.grade-chip {
+  background: #fafdff;
+  border: 1px solid #d5ebf7;
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.subj-name { font-size: 12px; font-weight: 600; color: #2b8cbf; }
 .stepper { display: flex; align-items: center; justify-content: space-between; }
-.grade-val { font-size: 16px; }
-.priority-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; }
-.check-pill { font-size: 12px; background: #f3f4f6; padding: 4px 10px; border-radius: 999px; cursor: pointer; display: inline-flex; gap: 4px; align-items: center; }
-.btn, .btn-mini { border: 1px solid #d1d5db; background: #fff; border-radius: 6px; padding: 6px 12px; cursor: pointer; }
-.btn.primary { background: #2563eb; color: #fff; border-color: #2563eb; }
-.btn-mini { padding: 2px 8px; font-size: 12px; }
-.sim-banner { margin-top: 10px; padding: 8px 12px; background: #eff6ff; border-radius: 6px; font-size: 13px; color: #1e40af; }
-.tabs { display: flex; gap: 8px; margin-bottom: 12px; }
-.tab { padding: 8px 16px; border-radius: 8px; border: 1px solid #d1d5db; background: #f9fafb; cursor: pointer; }
-.tab.active { background: #2563eb; color: #fff; border-color: #2563eb; }
-.row-gap, .filter-bar { display: flex; gap: 10px; align-items: center; margin-bottom: 12px; flex-wrap: wrap; }
-.text-input { padding: 6px 10px; border: 1px solid #d1d5db; border-radius: 6px; min-width: 220px; }
+.grade-val { font-size: 18px; color: #e86f6d; }
+
+.priority-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px dashed #d5ebf7;
+}
+.priority-label { font-size: 12.5px; font-weight: 600; color: #334155; }
+.check-pill {
+  font-size: 12.5px;
+  background: #eef8fd;
+  color: #2185b8;
+  border: 1px solid #bae2f6;
+  padding: 5px 11px;
+  border-radius: 999px;
+  cursor: pointer;
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+  transition: all 0.15s ease;
+}
+.check-pill.checked {
+  background: #fff2f2;
+  color: #d96260;
+  border-color: #f28482;
+  font-weight: 600;
+}
+
+/* 按钮：RightPick 珊瑚粉橙 + 天空蓝 */
+.btn, .btn-mini, .btn-ai {
+  border-radius: 8px;
+  cursor: pointer;
+  font-weight: 600;
+  transition: all 0.15s ease;
+}
+.btn {
+  padding: 8px 16px;
+  font-size: 13px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #2185b8;
+}
+.btn.orange {
+  background: #f28482;
+  color: #ffffff;
+  border-color: #e86f6d;
+}
+.btn.orange:hover:not(:disabled) { background: #e06765; }
+.btn.blue {
+  background: #3da5d9;
+  color: #ffffff;
+  border-color: #2b8cbf;
+}
+.btn.blue:hover:not(:disabled) { background: #2b8cbf; }
+.btn:disabled, .btn-mini:disabled, .btn-ai:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.btn-mini {
+  padding: 3px 9px;
+  font-size: 12px;
+  border: 1px solid #bae2f6;
+  background: #ffffff;
+  color: #2b8cbf;
+}
+.btn-mini:hover:not(:disabled) {
+  background: #f28482;
+  border-color: #e86f6d;
+  color: #ffffff;
+}
+
+.btn-ai {
+  padding: 3px 10px;
+  font-size: 12px;
+  border: 1px solid #f7b8b6;
+  background: #fff2f2;
+  color: #d96260;
+}
+.btn-ai:hover:not(:disabled) {
+  background: #f28482;
+  color: #ffffff;
+  border-color: #e86f6d;
+}
+
+.info-banner {
+  margin-top: 10px;
+  padding: 9px 13px;
+  border-radius: 8px;
+  font-size: 13px;
+}
+.info-banner.blue {
+  background: #eef8fd;
+  border-left: 4px solid #3da5d9;
+  color: #1b6d96;
+}
+.info-banner.orange {
+  background: #fff2f2;
+  border-left: 4px solid #f28482;
+  color: #b54846;
+}
+
+/* 标签页 */
+.tabs { display: flex; gap: 8px; margin-bottom: 14px; flex-wrap: wrap; }
+.tab {
+  padding: 9px 18px;
+  border-radius: 10px;
+  border: 1px solid #d5ebf7;
+  background: #ffffff;
+  color: #2b8cbf;
+  font-weight: 600;
+  font-size: 13.5px;
+  cursor: pointer;
+}
+.tab.active {
+  background: linear-gradient(135deg, #f28482 0%, #3da5d9 100%);
+  color: #ffffff;
+  border-color: transparent;
+  box-shadow: 0 3px 10px rgba(61, 165, 217, 0.25);
+}
+
+.row-gap, .filter-bar {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin-bottom: 14px;
+  flex-wrap: wrap;
+}
+.field-label { font-size: 13px; font-weight: 600; color: #334155; }
+.text-input {
+  padding: 7px 11px;
+  border: 1px solid #bae2f6;
+  border-radius: 8px;
+  min-width: 220px;
+  font-size: 13px;
+  outline: none;
+}
+.text-input:focus {
+  border-color: #f28482;
+  box-shadow: 0 0 0 2px rgba(242, 132, 130, 0.18);
+}
+.grow { flex: 1; }
+
 .data-table { width: 100%; border-collapse: collapse; font-size: 13px; }
-.data-table th, .data-table td { border-bottom: 1px solid #e5e7eb; padding: 8px; text-align: left; }
-.badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; background: #f3f4f6; margin-right: 4px; }
-.badge.safe { background: #dcfce7; color: #166534; }
-.badge.borderline { background: #fef9c3; color: #854d0e; }
-.badge.ineligible { background: #fee2e2; color: #991b1b; }
-.note-line { font-size: 12px; color: #6b7280; margin-top: 3px; }
-.advice-box { font-size: 12px; color: #1e40af; margin-top: 4px; background: #eff6ff; padding: 4px 8px; border-radius: 4px; }
-.prog-item { border-bottom: 1px solid #e5e7eb; padding: 10px 0; }
-.prog-header { display: flex; justify-content: space-between; cursor: pointer; }
-.link-toggle { color: #2563eb; margin-left: 12px; font-size: 13px; }
-.steps-box { margin-top: 10px; padding: 10px; background: #f9fafb; border-radius: 8px; }
-.muted { color: #6b7280; font-size: 13px; }
-.disclaimer { text-align: center; font-size: 12px; color: #6b7280; margin-top: 20px; }
+.data-table th {
+  background: #eef8fd;
+  color: #1b6d96;
+  font-weight: 700;
+  padding: 10px 8px;
+  text-align: left;
+  border-bottom: 2px solid #bae2f6;
+}
+.data-table td {
+  border-bottom: 1px solid #e2edf5;
+  padding: 10px 8px;
+  vertical-align: top;
+}
+
+.code-tag { color: #1b6d96; }
+.uni-tag {
+  display: inline-block;
+  background: #eef8fd;
+  color: #2185b8;
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 6px;
+  margin-right: 6px;
+}
+.score-num { color: #e86f6d; font-size: 14px; }
+
+.status-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.badge {
+  display: inline-block;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  background: #e2e8f0;
+  color: #334155;
+}
+.badge.safe { background: #e6f7ef; color: #15803d; }
+.badge.borderline { background: #fff2f2; color: #d96260; }
+.badge.below_target, .badge.ineligible { background: #fee2e2; color: #b91c1c; }
+.badge.orange-soft { background: #fff2f2; color: #e06765; border: 1px solid #f7b8b6; }
+
+.note-line { font-size: 12px; color: #64748b; margin-top: 4px; }
+.advice-box {
+  font-size: 12.5px;
+  color: #1e293b;
+  margin-top: 6px;
+  background: #eef8fd;
+  border-left: 3px solid #f28482;
+  padding: 7px 10px;
+  border-radius: 6px;
+  line-height: 1.5;
+}
+
+.prog-item { border-bottom: 1px solid #e2edf5; padding: 12px 0; }
+.prog-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+}
+.prog-title { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.rank-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  height: 22px;
+  border-radius: 6px;
+  background: linear-gradient(135deg, #f28482 0%, #3da5d9 100%);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+}
+.prog-right { display: flex; align-items: center; gap: 12px; white-space: nowrap; }
+.score-pill {
+  background: #fff2f2;
+  color: #d96260;
+  border: 1px solid #f7b8b6;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+.sort-mode-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 14px;
+  padding-bottom: 12px;
+  border-bottom: 1px dashed #d5ebf7;
+}
+.mode-pill {
+  padding: 6px 13px;
+  border-radius: 999px;
+  border: 1px solid #bae2f6;
+  background: #ffffff;
+  color: #2185b8;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.mode-pill.active {
+  background: #f28482;
+  border-color: #e86f6d;
+  color: #ffffff;
+}
+.sel-pill {
+  background: #fff2f2;
+  color: #c94a48;
+  border: 1px solid #f7b8b6;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+}
+.fit-pill {
+  background: #eef8fd;
+  color: #1b6d96;
+  border: 1px solid #bae2f6;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+}
+.link-toggle { color: #2b8cbf; font-size: 12.5px; font-weight: 600; }
+.steps-box {
+  margin-top: 10px;
+  padding: 12px;
+  background: #fafdff;
+  border: 1px solid #d5ebf7;
+  border-radius: 10px;
+}
+
+.muted, .empty-tip { color: #64748b; font-size: 13px; }
+.disclaimer { text-align: center; font-size: 12px; color: #64748b; margin-top: 22px; }
+
+/* RightPick AI 多轮追问对话窗 */
+.chat-panel {
+  margin-top: 8px;
+  border: 1px solid #bae2f6;
+  border-radius: 10px;
+  background: #fafdff;
+  padding: 10px 12px;
+}
+.chat-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+  font-weight: 700;
+  color: #1b6d96;
+  padding-bottom: 6px;
+  border-bottom: 1px solid #e2edf5;
+  margin-bottom: 8px;
+}
+.chat-clear {
+  border: none;
+  background: transparent;
+  color: #e06765;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.chat-messages {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 260px;
+  overflow-y: auto;
+  margin-bottom: 8px;
+}
+.chat-msg {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.chat-msg.user { flex-direction: row-reverse; }
+.msg-role {
+  flex-shrink: 0;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: #eef8fd;
+  color: #2185b8;
+}
+.chat-msg.user .msg-role {
+  background: #fff2f2;
+  color: #d96260;
+}
+.msg-bubble {
+  background: #ffffff;
+  border: 1px solid #d5ebf7;
+  border-radius: 8px;
+  padding: 6px 10px;
+  color: #1e293b;
+  white-space: pre-wrap;
+  max-width: 88%;
+}
+.chat-msg.user .msg-bubble {
+  background: #fff2f2;
+  border-color: #f7b8b6;
+  color: #7f2d2b;
+}
+.msg-bubble.typing {
+  color: #64748b;
+  font-style: italic;
+}
+.quick-prompts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.quick-chip {
+  font-size: 11.5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid #bae2f6;
+  background: #ffffff;
+  color: #2185b8;
+  cursor: pointer;
+}
+.quick-chip:hover:not(:disabled) {
+  background: #eef8fd;
+  border-color: #3da5d9;
+}
+.chat-input-row {
+  display: flex;
+  gap: 6px;
+}
+.chat-input {
+  flex: 1;
+  padding: 6px 10px;
+  font-size: 12.5px;
+  border: 1px solid #bae2f6;
+  border-radius: 8px;
+  outline: none;
+}
+.chat-input:focus {
+  border-color: #f28482;
+}
+.chat-send {
+  padding: 6px 14px;
+  font-size: 12.5px;
+}
 </style>
+
