@@ -32,7 +32,7 @@ def main():
     out_path = Path(sys.argv[2])
     wb = openpyxl.load_workbook(xlsx_path, data_only=True)
 
-    lines = ["USE rightpick_jupas;", "SET NAMES utf8mb4;"]
+    lines = ["USE rightpick_jupas;", "SET NAMES utf8mb4;", "SET FOREIGN_KEY_CHECKS=0;"]
 
     # 1. jupas_calculation_methods_2026
     if "jupas_calculation_methods_2026" in wb.sheetnames:
@@ -102,6 +102,7 @@ def main():
                 f"ON DUPLICATE KEY UPDATE {updates};"
             )
 
+    lines.append("SET FOREIGN_KEY_CHECKS=1;")
     out_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(f"Generated {out_path} ({len(lines)} statements)")
 
