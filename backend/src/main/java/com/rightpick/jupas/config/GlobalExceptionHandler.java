@@ -9,9 +9,6 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 import java.util.stream.Collectors;
 
-/**
- * 全局异常统一处理：确保甲方前端始终收到规范 JSON，不暴露底层堆栈
- */
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
@@ -30,7 +27,13 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiResponse<Void>> handleGeneric(Exception ex) {
+        ex.printStackTrace();
+        String loc = "";
+        StackTraceElement[] st = ex.getStackTrace();
+        if (st != null && st.length > 0) {
+            loc = " [" + st[0].getFileName() + ":" + st[0].getLineNumber() + "]";
+        }
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
-                .body(ApiResponse.error("INTERNAL_ERROR", "服务内部异常：" + ex.getMessage()));
+                .body(ApiResponse.error("INTERNAL_ERROR", "服务内部异常：" + ex.getMessage() + loc));
     }
 }

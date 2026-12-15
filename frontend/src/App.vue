@@ -99,14 +99,14 @@
     </section>
 
     <nav class="tabs">
-      <button :class="['tab', { active: activeTab === 'gap' }]" @click="activeTab = 'gap'">
-        A. 20 科落差分析
-      </button>
       <button :class="['tab', { active: activeTab === 'top20' }]" @click="activeTab = 'top20'">
-        C. Top 20 与算式透视
+        A. 方案
+      </button>
+      <button :class="['tab', { active: activeTab === 'gap' }]" @click="activeTab = 'gap'">
+        B. 落差分析
       </button>
       <button :class="['tab', { active: activeTab === 'eligible' }]" @click="activeTab = 'eligible'">
-        D. 全合资格清单 ({{ eligibleItems.length }})
+        C. 全合资格清单 ({{ eligibleItems.length }})
       </button>
     </nav>
 
@@ -114,7 +114,7 @@
     <section v-if="activeTab === 'gap'" class="card">
       <div class="row-gap">
         <label class="field-label">意向 JUPAS 代码（逗号分隔，最多 20 个）：</label>
-        <input v-model="targetCodesText" class="text-input grow" placeholder="JS6004,JS6054,JS4412" />
+        <input v-model="targetCodesText" class="text-input grow" :placeholder="DEFAULT_TARGET_CODES" />
         <button class="btn blue" @click="runGapOnly" :disabled="loading">分析意向</button>
       </div>
 
@@ -199,7 +199,7 @@
           </tr>
         </tbody>
       </table>
-      <p v-else class="empty-tip">暂无匹配课程，请检查上方 JUPAS 代码后点击「分析意向」。</p>
+      <p v-else class="empty-tip">请输入意向 JUPAS 代码（如 JS6004, JS4412）后点击「分析意向」。</p>
     </section>
 
     <!-- 功能 C -->
@@ -302,19 +302,20 @@
 import { reactive, ref, computed, onMounted } from 'vue'
 import { jupasApi } from './api/jupas'
 
-const activeTab = ref('gap')
+const activeTab = ref('top20')
 const loading = ref(false)
 const errorMsg = ref('')
 const disclaimer = ref('')
-const targetCodesText = ref('JS6004,JS6054,JS4412')
+const DEFAULT_TARGET_CODES = 'JS6004,JS6054,JS4412'
+const targetCodesText = ref('')
 const filterInstitution = ref('')
 const sortBy = ref('selectivity')
-const top20SortMode = ref('selectivity')
+const top20SortMode = ref('best_fit')
 const sortModes = [
+  { value: 'best_fit',    label: '精准匹配（冲稳保）' },
   { value: 'selectivity', label: '高门槛优先（最好到最坏）' },
-  { value: 'best_fit',    label: '精准匹配（不高不低）' },
-  { value: 'safe_first',  label: '稳阵保底优先' },
-  { value: 'stretch',     label: '冲刺博一博' }
+  { value: 'safe_first',  label: '稳阵保底优先（稳阵最好到最坏）' },
+  { value: 'stretch',     label: '冲刺博一博（边缘冲刺最好到最坏）' }
 ]
 
 const priorityOptions = ['高薪', '成為專業人士', '快樂', '工作與生活平衡', '準時下班', '壓力低', '應用過往知識']
@@ -380,8 +381,11 @@ const grades = reactive({ ...subjectPresets[0].grades })
 
 function applyPreset(preset) {
   activePresetId.value = preset.id
+  const prevGrades = { ...grades }
   Object.keys(grades).forEach(k => delete grades[k])
-  Object.assign(grades, preset.grades)
+  Object.entries(preset.grades).forEach(([k, defaultGrade]) => {
+    grades[k] = prevGrades[k] !== undefined ? prevGrades[k] : defaultGrade
+  })
   simSummary.value = null
   runAll()
 }
@@ -471,7 +475,8 @@ function formatStatus(status) {
 }
 
 function buildInput(includeAi = false, overrideCodes = null) {
-  const codes = overrideCodes ?? targetCodesText.value.split(',').map(s => s.trim()).filter(Boolean).slice(0, 20)
+  const rawCodes = (targetCodesText.value || '').trim() || DEFAULT_TARGET_CODES
+  const codes = overrideCodes ?? rawCodes.split(/[,，\s]+/).map(s => s.trim().toUpperCase()).filter(Boolean).slice(0, 20)
   const workPriorityRanks = {}
   selectedTopPriorities.value.forEach((p, idx) => { workPriorityRanks[p] = idx + 1 })
   return {
@@ -512,7 +517,7 @@ async function runAll() {
     gapResults.value = gapRes.results || []
     top20Results.value = topRes.top20 || []
     weightProfile.value = topRes.weightProfile || null
-    disclaimer.value = gapRes.disclaimer || ''
+    disclaimer.value = topRes.disclaimer || gapRes.disclaimer || disclaimer.value
     await loadEligible()
   } catch (err) {
     errorMsg.value = 'API 调用失败：' + (err?.response?.data?.message || err.message || '请确认 Java 后端已在 8080 端口启动')

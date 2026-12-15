@@ -179,7 +179,11 @@ public class JupasRuleEngineService {
         }
         Map<String, Double> map = new HashMap<>();
         for (Map<String, Object> r : rows) {
-            map.put((String) r.get("dse_grade"), ((Number) r.get("converted_score")).doubleValue());
+            Object gradeObj = r.get("dse_grade");
+            Object scoreObj = r.get("converted_score");
+            if (gradeObj != null && scoreObj instanceof Number n) {
+                map.put(gradeObj.toString(), n.doubleValue());
+            }
         }
         return map;
     }
@@ -228,7 +232,8 @@ public class JupasRuleEngineService {
                     && !config.getCategoryASubjects().contains(subj)) continue;
             Double base = scale.get(e.getValue());
             if (base == null) continue;
-            double w = weights.getOrDefault(subj, 1.0);
+            Double wObj = weights.get(subj);
+            double w = (wObj != null) ? wObj : 1.0;
             double ws = round4(base * w);
             pool.add(new CalculationStep(subj, e.getValue(), base, w, ws, "candidate"));
         }
@@ -287,6 +292,10 @@ public class JupasRuleEngineService {
                 .sorted(cmp)
                 .collect(Collectors.toList());
 
+        if (remaining.size() < spec.bestN()) {
+            notes.add("有效科目数量不足（需 " + spec.bestN() + " 科剩余科目，当前仅 " + remaining.size() + " 科）");
+            return new CalcResult(null, List.of(), notes);
+        }
         List<CalculationStep> bestPicks = remaining.stream().limit(spec.bestN()).toList();
         for (CalculationStep s : bestPicks) {
             used.add(s.subject());
@@ -407,19 +416,24 @@ public class JupasRuleEngineService {
             weightedTotal = calc.total();
             steps = calc.steps();
             notes.addAll(calc.notes());
+            if (weightedTotal == null) {
+                eligible = false;
+            }
             maxPossibleScore = computeMaxPossibleScore(spec, prog, scale, weights, config.getWeightBeforeBestN());
         }
 
         // 3. 落差分析状态判定（若历史中位数为 0 但有 average_score 如 HKBU 15 门课，则自动用 average_score 兜底）
-        Double median = (prog.getMedian() != null && prog.getMedian().doubleValue() > 0)
-                ? prog.getMedian().doubleValue()
-                : ((prog.getAverageScore() != null && prog.getAverageScore().doubleValue() > 0)
-                    ? prog.getAverageScore().doubleValue() : null);
-        if ((prog.getMedian() == null || prog.getMedian().doubleValue() <= 0) && median != null) {
+        Double median = null;
+        if (prog.getMedian() != null && prog.getMedian().doubleValue() > 0) {
+            median = prog.getMedian().doubleValue();
+        } else if (prog.getAverageScore() != null && prog.getAverageScore().doubleValue() > 0) {
+            median = prog.getAverageScore().doubleValue();
             notes.add("参考收分采用院校公布平均分（average_score=" + median + "）。");
         }
-        Double lq = (prog.getLowerQuartile() != null && prog.getLowerQuartile().doubleValue() > 0)
-                ? prog.getLowerQuartile().doubleValue() : null;
+        Double lq = null;
+        if (prog.getLowerQuartile() != null && prog.getLowerQuartile().doubleValue() > 0) {
+            lq = prog.getLowerQuartile().doubleValue();
+        }
         Double gapToMedian = (weightedTotal != null && median != null)
                 ? round4(weightedTotal - median) : null;
 
@@ -432,6 +446,8 @@ public class JupasRuleEngineService {
             } else if (weightedTotal >= median + config.getSafeDeltaFromMedian()) {
                 gapStatus = "safe";
             } else if (lq != null && weightedTotal >= lq - config.getBorderlineDeltaFromLq()) {
+                gapStatus = "borderline";
+            } else if (lq == null && weightedTotal >= median * 0.94) {
                 gapStatus = "borderline";
             } else {
                 gapStatus = "below_target";
@@ -452,7 +468,7 @@ public class JupasRuleEngineService {
             if (median > maxPossibleScore * 1.02) {
                 notes.add("数据异常：历史中位数(" + median + ")高于当前权重下全5**满分(" + maxPossibleScore + ")，该课程在 jupas_weights 中可能缺少科目权重。");
             } else {
-                selectivityPct = round4(Math.min(100.0, (median / maxPossibleScore) * 100.0));
+                selectivityPct = computeNormalizedSelectivityPct(median, maxPossibleScore, scale);
             }
         }
 
@@ -490,10 +506,10 @@ public class JupasRuleEngineService {
     }
 
     public Map<String, Object> gapAnalysis(StudentScoresRequest req) {
-        List<Programme> targets = (req.targetJupasCodes() != null && !req.targetJupasCodes().isEmpty())
-                ? programmeRepo.findByJupasCodeIn(req.targetJupasCodes())
-                : programmeRepo.findAll().stream().limit(20).toList();
-
+        if (req.targetJupasCodes() == null || req.targetJupasCodes().isEmpty()) {
+            return Map.of("count", 0, "results", List.of(), "disclaimer", DISCLAIMER);
+        }
+        List<Programme> targets = programmeRepo.findByJupasCodeIn(req.targetJupasCodes());
         List<ProgrammeEvalDto> results = targets.stream().map(p -> evaluateProgramme(req, p)).toList();
         return Map.of("count", results.size(), "results", results, "disclaimer", DISCLAIMER);
     }
@@ -574,7 +590,48 @@ public class JupasRuleEngineService {
 
     private double sweetSpotDistance(ProgrammeEvalDto e) {
         if (e.weightedTotal() == null || e.median() == null || e.median() <= 0) return 999.0;
-        return Math.abs((e.weightedTotal() / e.median()) - 1.03);
+        return Math.abs(((safeVal(e.weightedTotal()) / Math.max(0.0001, safeVal(e.median())))) - 1.03);
+    }
+
+    /**
+     * 跨校统一门槛率折算：消除 7 分制（HKBU/LU/EdUHK）与 8.5 分制（HKU/CUHK/HKUST/PolyU/CityU）的非线性失真。
+     * 先计算达到该课程中位数所需的平均单科换算分，再通过该校换算表反推等效 DSE 等级（0~7，5=5, 5*=6, 5**=7），
+     * 最后统一映射到 0~100%（equivLevel / 7.0 * 100）。
+     */
+    private Double computeNormalizedSelectivityPct(double median, double maxPossibleScore, Map<String, Double> scale) {
+        Double maxGradeScore = scale.get("5**");
+        if (maxGradeScore == null || maxGradeScore <= 0) {
+            return round4(Math.min(100.0, (median / maxPossibleScore) * 100.0));
+        }
+        double effectiveWeightSum = maxPossibleScore / maxGradeScore;
+        if (effectiveWeightSum <= 0) {
+            return round4(Math.min(100.0, (median / maxPossibleScore) * 100.0));
+        }
+        double neededPerUnit = median / effectiveWeightSum;
+        String[] grades = {"U", "1", "2", "3", "4", "5", "5*", "5**"};
+        double[] levels = {0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0};
+        double[] pts = new double[grades.length];
+        for (int i = 0; i < grades.length; i++) {
+            Double v = scale.get(grades[i]);
+            pts[i] = (v != null) ? v : (i == 0 ? 0.0 : pts[i - 1]);
+        }
+        double equivLevel;
+        if (neededPerUnit <= pts[0]) {
+            equivLevel = 0.0;
+        } else if (neededPerUnit >= pts[pts.length - 1]) {
+            equivLevel = 7.0;
+        } else {
+            equivLevel = 0.0;
+            for (int i = 1; i < pts.length; i++) {
+                if (neededPerUnit <= pts[i]) {
+                    double span = pts[i] - pts[i - 1];
+                    double frac = span > 0 ? (neededPerUnit - pts[i - 1]) / span : 0.0;
+                    equivLevel = levels[i - 1] + frac * (levels[i] - levels[i - 1]);
+                    break;
+                }
+            }
+        }
+        return round4(Math.max(0.0, Math.min(100.0, (equivLevel / 7.0) * 100.0)));
     }
 
     private Double computeMaxPossibleScore(
@@ -596,50 +653,120 @@ public class JupasRuleEngineService {
     }
 
     public Map<String, Object> top20(StudentScoresRequest req) {
-        return top20(req, "selectivity");
+        return top20(req, "best_fit");
     }
 
     public Map<String, Object> top20(StudentScoresRequest req, String sortMode) {
-        String mode = (sortMode == null || sortMode.isBlank()) ? "selectivity" : sortMode.toLowerCase(Locale.ROOT);
+        String mode = (sortMode == null || sortMode.isBlank()) ? "best_fit" : sortMode.toLowerCase(Locale.ROOT);
         List<ProgrammeEvalDto> evaluated = programmeRepo.findAll().stream()
                 .map(p -> evaluateProgramme(req, p))
-                .filter(e -> !Boolean.FALSE.equals(e.eligible()))
+                .filter(e -> Boolean.TRUE.equals(e.eligible()))
                 .filter(e -> e.weightedTotal() != null && e.median() != null && e.median() > 0 && e.selectivityPct() != null)
                 .toList();
 
         List<ProgrammeEvalDto> realistic = evaluated.stream()
                 .filter(e -> "safe".equals(e.gapStatus()) || "borderline".equals(e.gapStatus())
-                        || (e.weightedTotal() / e.median()) >= 0.85)
+                        || ((safeVal(e.weightedTotal()) / Math.max(0.0001, safeVal(e.median())))) >= 0.85)
                 .toList();
         List<ProgrammeEvalDto> pool = realistic.size() >= 10 ? realistic : evaluated;
 
-        Comparator<ProgrammeEvalDto> comparator = switch (mode) {
-            case "best_fit" -> Comparator
-                    .comparingDouble((ProgrammeEvalDto e) -> e.compositeRankScore() != null ? e.compositeRankScore() : -1.0).reversed()
-                    .thenComparingDouble(this::sweetSpotDistance)
-                    .thenComparing(Comparator.comparingDouble((ProgrammeEvalDto e) -> e.selectivityPct() != null ? e.selectivityPct() : -1.0).reversed());
-            case "safe_first" -> Comparator
-                    .comparingInt((ProgrammeEvalDto e) -> "safe".equals(e.gapStatus()) ? 1 : 0).reversed()
-                    .thenComparing(Comparator.comparingDouble((ProgrammeEvalDto e) -> e.weightedTotal() / e.median()).reversed())
-                    .thenComparing(Comparator.comparingDouble((ProgrammeEvalDto e) -> e.selectivityPct() != null ? e.selectivityPct() : -1.0).reversed());
-            case "stretch" -> Comparator
-                    .comparingInt((ProgrammeEvalDto e) -> "borderline".equals(e.gapStatus()) ? 2 : ("below_target".equals(e.gapStatus()) ? 1 : 0)).reversed()
-                    .thenComparingDouble(e -> Math.abs(1.0 - (e.weightedTotal() / e.median())))
-                    .thenComparing(Comparator.comparingDouble((ProgrammeEvalDto e) -> e.selectivityPct() != null ? e.selectivityPct() : -1.0).reversed());
-            default -> // "selectivity": 最好到最坏（按录取门槛率 median/满分 从高到低，避免高分低就）
-                    Comparator.comparingDouble((ProgrammeEvalDto e) -> {
-                        double sel = e.selectivityPct() != null ? e.selectivityPct() : 0.0;
-                        double bonus = Boolean.TRUE.equals(e.professionalBoostApplied()) ? 5.0 : 0.0;
-                        return sel + bonus;
-                    }).reversed()
-                    .thenComparing(Comparator.comparingInt((ProgrammeEvalDto e) -> statusRank(e.gapStatus())).reversed())
-                    .thenComparingDouble(this::sweetSpotDistance);
-        };
+        // 通用「最好到最坏」排序：严格按跨校统一折算后的录取门槛率从高到低（不叠加专业优先加分，避免低门槛课程反超）
+        Comparator<ProgrammeEvalDto> byBestToWorst = Comparator
+                .comparingDouble((ProgrammeEvalDto e) -> e.selectivityPct() != null ? e.selectivityPct() : 0.0).reversed()
+                .thenComparing(Comparator.comparingInt((ProgrammeEvalDto e) -> statusRank(e.gapStatus())).reversed())
+                .thenComparingDouble(this::sweetSpotDistance);
 
-        List<ProgrammeEvalDto> all = pool.stream()
-                .sorted(comparator)
-                .limit(20)
-                .toList();
+        Comparator<ProgrammeEvalDto> byFit = Comparator
+                .comparingDouble((ProgrammeEvalDto e) -> e.compositeRankScore() != null ? e.compositeRankScore() : -1.0).reversed()
+                .thenComparingDouble(this::sweetSpotDistance)
+                .thenComparing(byBestToWorst);
+
+        List<ProgrammeEvalDto> all;
+        switch (mode) {
+            case "best_fit" -> {
+                // 精准匹配（冲稳保）：约 6 冲（边缘冲刺）+ 8 稳（贴近中位数的稳阵）+ 6 保（高把握保底），不足 20 自动按综合匹配补齐
+                List<ProgrammeEvalDto> chong = evaluated.stream()
+                        .filter(e -> "borderline".equals(e.gapStatus()))
+                        .sorted(byBestToWorst)
+                        .limit(6)
+                        .toList();
+                List<ProgrammeEvalDto> safeAll = evaluated.stream()
+                        .filter(e -> "safe".equals(e.gapStatus()))
+                        .toList();
+                List<ProgrammeEvalDto> wen = safeAll.stream()
+                        .filter(e -> {
+                            double r = safeVal(e.weightedTotal()) / Math.max(0.0001, safeVal(e.median()));
+                            return r <= 1.12;
+                        })
+                        .sorted(Comparator.comparingDouble(this::sweetSpotDistance).thenComparing(byBestToWorst))
+                        .limit(8)
+                        .toList();
+                Set<String> picked = new LinkedHashSet<>();
+                List<ProgrammeEvalDto> merged = new ArrayList<>();
+                for (ProgrammeEvalDto e : chong) {
+                    if (picked.add(e.jupasCode())) merged.add(e);
+                }
+                for (ProgrammeEvalDto e : wen) {
+                    if (picked.add(e.jupasCode())) merged.add(e);
+                }
+                List<ProgrammeEvalDto> bao = safeAll.stream()
+                        .filter(e -> !picked.contains(e.jupasCode()))
+                        .sorted(byBestToWorst)
+                        .limit(Math.max(0, 20 - merged.size()))
+                        .toList();
+                for (ProgrammeEvalDto e : bao) {
+                    if (picked.add(e.jupasCode())) merged.add(e);
+                }
+                if (merged.size() < 20) {
+                    pool.stream()
+                            .filter(e -> !picked.contains(e.jupasCode()))
+                            .sorted(byFit)
+                            .limit(20 - merged.size())
+                            .forEach(e -> {
+                                if (picked.add(e.jupasCode())) merged.add(e);
+                            });
+                }
+                all = merged;
+            }
+            case "safe_first" -> {
+                // 稳阵保底优先（稳阵最好到最坏）：仅取稳阵课程，按门槛率从高到低排
+                all = evaluated.stream()
+                        .filter(e -> "safe".equals(e.gapStatus()))
+                        .sorted(byBestToWorst)
+                        .limit(20)
+                        .toList();
+            }
+            case "stretch" -> {
+                // 冲刺博一博（边缘冲刺最好到最坏）：优先全部边缘冲刺按门槛率从高到低排，不足 20 用高接近度冲刺课补齐
+                List<ProgrammeEvalDto> borderline = evaluated.stream()
+                        .filter(e -> "borderline".equals(e.gapStatus()))
+                        .sorted(byBestToWorst)
+                        .limit(20)
+                        .toList();
+                if (borderline.size() >= 20) {
+                    all = borderline;
+                } else {
+                    Set<String> picked = borderline.stream().map(ProgrammeEvalDto::jupasCode).collect(Collectors.toSet());
+                    List<ProgrammeEvalDto> merged = new ArrayList<>(borderline);
+                    evaluated.stream()
+                            .filter(e -> "below_target".equals(e.gapStatus()))
+                            .filter(e -> !picked.contains(e.jupasCode()))
+                            .filter(e -> (safeVal(e.weightedTotal()) / Math.max(0.0001, safeVal(e.median()))) >= 0.88)
+                            .sorted(byBestToWorst)
+                            .limit(20 - merged.size())
+                            .forEach(merged::add);
+                    all = merged;
+                }
+            }
+            default -> {
+                // "selectivity": 高门槛优先（最好到最坏）
+                all = pool.stream()
+                        .sorted(byBestToWorst)
+                        .limit(20)
+                        .toList();
+            }
+        }
+
         DynamicWeightProfile profile = weightingService.computeProfile(req.workPriorityRanks());
         return Map.of("sortMode", mode, "weightProfile", profile, "top20", all, "disclaimer", DISCLAIMER);
     }
@@ -652,15 +779,15 @@ public class JupasRuleEngineService {
     private Boolean checkBasicEntranceEligibility(String institution, Map<String, String> grades, List<String> notes) {
         if (grades == null || grades.isEmpty()) return false;
         boolean ok = true;
-        if (grades.containsKey("CHI") && gradeRank(grades.get("CHI")) < gradeRank("3")) {
+        if (!grades.containsKey("CHI") || gradeRank(grades.get("CHI")) < gradeRank("3")) {
             notes.add("未达基本门槛：中国语文需达 Level 3");
             ok = false;
         }
-        if (grades.containsKey("ENG") && gradeRank(grades.get("ENG")) < gradeRank("3")) {
+        if (!grades.containsKey("ENG") || gradeRank(grades.get("ENG")) < gradeRank("3")) {
             notes.add("未达基本门槛：英国语文需达 Level 3");
             ok = false;
         }
-        if (grades.containsKey("MATH_CP") && gradeRank(grades.get("MATH_CP")) < gradeRank("2")) {
+        if (!grades.containsKey("MATH_CP") || gradeRank(grades.get("MATH_CP")) < gradeRank("2")) {
             notes.add("未达基本门槛：数学需达 Level 2");
             ok = false;
         }
@@ -683,7 +810,7 @@ public class JupasRuleEngineService {
                 .filter(p -> req.institution() == null || req.institution().isBlank() || req.institution().equalsIgnoreCase(p.getInstitution()))
                 .filter(p -> req.categoryId() == null || req.categoryId().equals(p.getCategoryId()))
                 .map(p -> evaluateProgramme(req.studentInput(), p))
-                .filter(e -> !Boolean.FALSE.equals(e.eligible()))
+                .filter(e -> Boolean.TRUE.equals(e.eligible()) && e.weightedTotal() != null)
                 .collect(Collectors.toList());
 
         String sort = req.sortBy() == null ? "selectivity" : req.sortBy();

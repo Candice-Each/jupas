@@ -41,30 +41,58 @@ public class QuestionnaireResponse {
     @Column(name = "created_at") private LocalDateTime createdAt = LocalDateTime.now();
 
     public Long getId() { return id; }
+    public String getEmail() { return email; }
     public void setEmail(String email) { this.email = email; }
+    public String getFirstName() { return firstName; }
     public void setFirstName(String firstName) { this.firstName = firstName; }
+    public String getLastName() { return lastName; }
     public void setLastName(String lastName) { this.lastName = lastName; }
+    public String getMaskedName() { return maskedName; }
     public void setMaskedName(String maskedName) { this.maskedName = maskedName; }
+    public String getUniversityName() { return universityName; }
     public void setUniversityName(String universityName) { this.universityName = universityName; }
+    public String getSidPrefix() { return sidPrefix; }
     public void setSidPrefix(String sidPrefix) { this.sidPrefix = sidPrefix; }
+    public String getProgrammeFullName() { return programmeFullName; }
     public void setProgrammeFullName(String programmeFullName) { this.programmeFullName = programmeFullName; }
+    public String getJupasCode() { return jupasCode; }
     public void setJupasCode(String jupasCode) { this.jupasCode = jupasCode; }
+    public String getEntryYear() { return entryYear; }
     public void setEntryYear(String entryYear) { this.entryYear = entryYear; }
+    public String getYearOfStudy() { return yearOfStudy; }
     public void setYearOfStudy(String yearOfStudy) { this.yearOfStudy = yearOfStudy; }
+    public String getSiblingsCount() { return siblingsCount; }
     public void setSiblingsCount(String siblingsCount) { this.siblingsCount = siblingsCount; }
+    public String getDseGradesJson() { return dseGradesJson; }
     public void setDseGradesJson(String dseGradesJson) { this.dseGradesJson = dseGradesJson; }
+    public String getPhysicsTopicsJson() { return physicsTopicsJson; }
     public void setPhysicsTopicsJson(String physicsTopicsJson) { this.physicsTopicsJson = physicsTopicsJson; }
+    public String getInterestFieldsJson() { return interestFieldsJson; }
     public void setInterestFieldsJson(String interestFieldsJson) { this.interestFieldsJson = interestFieldsJson; }
+    public String getInterestSubjectsJson() { return interestSubjectsJson; }
     public void setInterestSubjectsJson(String interestSubjectsJson) { this.interestSubjectsJson = interestSubjectsJson; }
+    public String getUniOpinionsJson() { return uniOpinionsJson; }
     public void setUniOpinionsJson(String uniOpinionsJson) { this.uniOpinionsJson = uniOpinionsJson; }
+    public String getUniLifeGoalsJson() { return uniLifeGoalsJson; }
     public void setUniLifeGoalsJson(String uniLifeGoalsJson) { this.uniLifeGoalsJson = uniLifeGoalsJson; }
+    public String getDeptOpinionsJson() { return deptOpinionsJson; }
     public void setDeptOpinionsJson(String deptOpinionsJson) { this.deptOpinionsJson = deptOpinionsJson; }
+    public String getWorkPrioritiesJson() { return workPrioritiesJson; }
     public void setWorkPrioritiesJson(String workPrioritiesJson) { this.workPrioritiesJson = workPrioritiesJson; }
+    public String getGraduateSectionJson() { return graduateSectionJson; }
     public void setGraduateSectionJson(String graduateSectionJson) { this.graduateSectionJson = graduateSectionJson; }
+    public Integer getPersonalityW() { return personalityW; }
     public void setPersonalityW(Integer personalityW) { this.personalityW = personalityW; }
+    public Integer getPersonalityS() { return personalityS; }
     public void setPersonalityS(Integer personalityS) { this.personalityS = personalityS; }
+    public Integer getPersonalityC() { return personalityC; }
     public void setPersonalityC(Integer personalityC) { this.personalityC = personalityC; }
+    public Integer getPersonalityI() { return personalityI; }
     public void setPersonalityI(Integer personalityI) { this.personalityI = personalityI; }
+    public Integer getPersonalityR() { return personalityR; }
     public void setPersonalityR(Integer personalityR) { this.personalityR = personalityR; }
+    public Integer getPersonalityE() { return personalityE; }
     public void setPersonalityE(Integer personalityE) { this.personalityE = personalityE; }
+    public LocalDateTime getCreatedAt() { return createdAt; }
+    public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }
 }

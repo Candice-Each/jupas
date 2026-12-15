@@ -19,24 +19,21 @@ jupas:
     safe-delta-from-median: 0.0
     borderline-delta-from-lq: 1.0
     api-key-auth-enabled: false
-
-    # 独立 HiRAG 端点（留空时自动走下方 Agnes LLM）
     hirag-endpoint: ""
     hirag-api-key: ""
-
-    # Agnes API Hub (OpenAI 兼容接口，支持多 Key 自动容错)
     llm-base-url: "https://apihub.agnes-ai.com/v1"
     llm-model-name: "agnes-2.5-flash"
     llm-api-keys:
       - "sk-6ESdrpOlA90MtHm596savZPyy0AEl9l4JYbbxEaAeY4WiYOb"
       - "sk-PX8OnyMjE9SIUxVcw9kvpfsRMILcdBE8oECVdpoHHIbYQxpr"
-
     science-subjects:
       - BIO
       - CHEM
       - PHY
       - IS
-      - CS
+      - CS_PHY_CHEM
+      - CS_CHEM_BIO
+      - CS_PHY_BIO
     category-a-subjects:
       - CHI
       - ENG
@@ -56,7 +53,9 @@ jupas:
       - PHY
       - BAFS
       - DAT
+      - HMSC
       - ICT
+      - TL
       - VA
       - MUSIC
       - PE
@@ -68,7 +67,7 @@ jupas:
       - physiotherapy
       - 物理治療
       - radiography
-      - 放射治療
+      - 放射
       - nursing
       - 護理
       - education
@@ -78,4 +77,25 @@ jupas:
       - computer
       - programming
       - 計算
-    designated-subjects-by-code: {}
+      - 牙醫
+      - 藥劑
+      - 醫療化驗
+    designated-subjects-by-code:
+      JS5101:
+        - BIO
+        - CHEM
+        - PHY
+        - MATH_M1
+        - MATH_M2
+      JS5312:
+        - CHEM
+        - ECON
+        - PHY
+        - MATH_M1
+        - MATH_M2
+      JS5332:
+        - CHEM
+        - ECON
+        - PHY
+        - MATH_M1
+        - MATH_M2
