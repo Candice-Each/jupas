@@ -471,6 +471,12 @@ public class JupasRuleEngineService {
         Double composite = weightingService.computeCompositeScore(
                 weightProfile, effectiveDims.isEmpty() ? null : effectiveDims, dseFitScore, isProf && gradeCompetitive, eligible
         );
+        if (composite != null) {
+            double affinityAdj = computeElectiveAffinityAdjustment(input.grades(), prog, steps);
+            if (affinityAdj != 0.0) {
+                composite = round4(Math.max(0.0, composite + affinityAdj));
+            }
+        }
 
         Double selectivityPct = null;
         if (median != null && median > 0 && maxPossibleScore != null && maxPossibleScore > 0) {
@@ -558,6 +564,53 @@ public class JupasRuleEngineService {
                 "diffs", diffs,
                 "disclaimer", DISCLAIMER
         );
+    }
+
+    private static final Set<String> SCI_ELECTIVES = Set.of("PHY", "CHEM", "BIO", "MATH_M1", "MATH_M2", "ICT", "DAT");
+    private static final Set<String> BIZ_ELECTIVES = Set.of("ECON", "BAFS");
+    private static final Set<String> ARTS_ELECTIVES = Set.of("HIST", "CHIST", "GEOG", "CLIT", "LITENG", "ERS", "VA", "MUSIC", "THS");
+
+    private static final List<String> PURE_ARTS_KEYWORDS = List.of(
+            "中國語言", "中文", "英文", "英語", "日本研究", "韓國", "翻譯", "人類學", "歷史", "哲學", "宗教",
+            "藝術", "音樂", "電影", "創意媒體", "文化研究", "新聞", "傳理", "文學士"
+    );
+    private static final List<String> STEM_MED_KEYWORDS = List.of(
+            "理學", "工學", "工程", "醫學", "中醫", "中藥", "護理", "藥劑", "牙醫", "獸醫", "生物", "化學",
+            "物理", "數學", "計算機", "電腦", "數據", "人工智能", "科技", "科研", "精算", "復康", "放射", "視光", "測量", "建築"
+    );
+    private static final List<String> BIZ_KEYWORDS = List.of(
+            "工商", "商學", "金融", "會計", "經濟", "市場", "管理", "銀行", "保險", "環球商業", "商業", "酒店", "旅遊"
+    );
+
+    /**
+     * 選修科-學科領域親和度微調：
+     * 純理科選修（如物化生）自動對口加權 STEM/醫療課程，並顯著降權純人文/語言/藝術/區域研究課程，
+     * 避免預設推薦被不對口的 Best 5 文科霸榜（同時不影響全合資格清單）。
+     */
+    private double computeElectiveAffinityAdjustment(Map<String, String> grades, Programme prog, List<CalculationStep> steps) {
+        if (grades == null || grades.isEmpty() || prog == null) return 0.0;
+        long sciCount = grades.keySet().stream().filter(SCI_ELECTIVES::contains).count();
+        long bizCount = grades.keySet().stream().filter(BIZ_ELECTIVES::contains).count();
+        long artsCount = grades.keySet().stream().filter(ARTS_ELECTIVES::contains).count();
+
+        String name = (prog.getNameZh() != null ? prog.getNameZh() : "") + " " + (prog.getNameEn() != null ? prog.getNameEn() : "");
+        boolean isStemMed = STEM_MED_KEYWORDS.stream().anyMatch(name::contains);
+        boolean isBiz = BIZ_KEYWORDS.stream().anyMatch(name::contains);
+        boolean isLaw = name.contains("法學") || name.contains("法律");
+        boolean isPureArts = !isStemMed && !isBiz && !isLaw && PURE_ARTS_KEYWORDS.stream().anyMatch(name::contains);
+        boolean hasWeightedElective = steps != null && steps.stream()
+                .anyMatch(s -> !CORE_SUBJECTS.contains(s.subject()) && s.weight() != null && s.weight() > 1.0);
+
+        if (sciCount >= 2 && artsCount == 0) {
+            if (isPureArts) return -24.0;
+            if (isStemMed || hasWeightedElective) return 8.0;
+        } else if (bizCount >= 2 && sciCount == 0 && artsCount == 0) {
+            if (isPureArts) return -15.0;
+            if (isBiz || hasWeightedElective) return 8.0;
+        } else if (artsCount >= 2 && sciCount == 0 && bizCount == 0) {
+            if (isPureArts || hasWeightedElective) return 8.0;
+        }
+        return 0.0;
     }
 
     /**

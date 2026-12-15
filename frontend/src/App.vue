@@ -261,8 +261,22 @@
           @click="changeTop20Mode(m.value)"
         >{{ m.label }}</button>
       </div>
-      <div v-if="top20Results.length">
-        <div v-for="(item, idx) in top20Results" :key="item.jupasCode" class="prog-item">
+      <div class="discipline-bar">
+        <span class="field-label">意向学科领域（可多选，不选则按选修科自动优先）：</span>
+        <button
+          v-for="d in disciplineOptions.filter(x => x.value !== 'all')"
+          :key="d.value"
+          :class="['preset-pill', { active: selectedPlanDisciplines.includes(d.value) }]"
+          @click="togglePlanDiscipline(d.value)"
+        >{{ d.label }}</button>
+        <button
+          v-if="selectedPlanDisciplines.length"
+          class="quick-chip"
+          @click="selectedPlanDisciplines = []"
+        >清除领域筛选</button>
+      </div>
+      <div v-if="displayedTop20.length">
+        <div v-for="(item, idx) in displayedTop20" :key="item.jupasCode" class="prog-item">
           <div class="prog-header" @click="toggleExpand(item.jupasCode)">
             <div class="prog-title">
               <span class="rank-num">#{{ idx + 1 }}</span>
@@ -360,6 +374,12 @@ const DEFAULT_TARGET_CODES = 'JS6004,JS6054,JS4412'
 const targetCodesText = ref('')
 const filterInstitution = ref('')
 const filterDiscipline = ref('all')
+const selectedPlanDisciplines = ref([])
+function togglePlanDiscipline(val) {
+  const idx = selectedPlanDisciplines.value.indexOf(val)
+  if (idx >= 0) selectedPlanDisciplines.value.splice(idx, 1)
+  else selectedPlanDisciplines.value.push(val)
+}
 const disciplineOptions = [
   { value: 'all',      label: '全部学科范畴', keywords: [] },
   { value: 'business', label: '商科 / 金融 / 会计', keywords: ['工商', '商學', '金融', '會計', '經濟', '市場', '管理', '銀行', '保險', '精算', '環球商業', '商業', '酒店', '旅遊'] },
@@ -572,6 +592,60 @@ function clearChat(code) {
   chatHistories[code] = []
   chatOpen[code] = false
 }
+
+function matchesDisciplineValues(item, values) {
+  if (!values || !values.length) return true
+  const text = (item.nameZh || '')
+  return values.some(v => {
+    const opt = disciplineOptions.find(d => d.value === v)
+    return opt && opt.keywords.some(kw => text.includes(kw))
+  })
+}
+
+const displayedTop20 = computed(() => {
+  if (!selectedPlanDisciplines.value.length) return top20Results.value
+  const pool = eligibleItems.value.filter(
+    e => e.weightedTotal != null && e.median != null && e.median > 0 && e.selectivityPct != null
+      && matchesDisciplineValues(e, selectedPlanDisciplines.value)
+  )
+  const byBest = (a, b) => (b.selectivityPct ?? 0) - (a.selectivityPct ?? 0)
+  const byFit = (a, b) => (b.compositeRankScore ?? -1) - (a.compositeRankScore ?? -1) || byBest(a, b)
+  const mode = top20SortMode.value
+  if (mode === 'selectivity') {
+    const realistic = pool.filter(e => e.gapStatus === 'safe' || e.gapStatus === 'borderline' || (e.weightedTotal / e.median) >= 0.85)
+    return (realistic.length >= 6 ? realistic : pool).slice().sort(byBest).slice(0, 20)
+  }
+  if (mode === 'safe_first') {
+    return pool.filter(e => e.gapStatus === 'safe').sort(byBest).slice(0, 20)
+  }
+  if (mode === 'stretch') {
+    const bdr = pool.filter(e => e.gapStatus === 'borderline').sort(byBest)
+    if (bdr.length >= 20) return bdr.slice(0, 20)
+    const picked = new Set(bdr.map(x => x.jupasCode))
+    const extra = pool.filter(e => e.gapStatus === 'below_target' && !picked.has(e.jupasCode) && (e.weightedTotal / e.median) >= 0.88).sort(byBest)
+    return [...bdr, ...extra].slice(0, 20)
+  }
+  // best_fit: 冲稳保（6冲 + 8稳 + 6保）
+  const chong = pool.filter(e => e.gapStatus === 'borderline').sort(byFit).slice(0, 6)
+  const safeAll = pool.filter(e => e.gapStatus === 'safe')
+  const wen = safeAll.filter(e => (e.weightedTotal / e.median) <= 1.12).sort(byFit).slice(0, 8)
+  const picked = new Set()
+  const merged = []
+  for (const x of [...chong, ...wen]) {
+    if (!picked.has(x.jupasCode)) { picked.add(x.jupasCode); merged.push(x) }
+  }
+  for (const x of safeAll.filter(e => !picked.has(e.jupasCode)).sort(byFit)) {
+    if (merged.length >= 20) break
+    picked.add(x.jupasCode); merged.push(x)
+  }
+  if (merged.length < 20) {
+    for (const x of pool.filter(e => !picked.has(e.jupasCode)).sort(byFit)) {
+      if (merged.length >= 20) break
+      picked.add(x.jupasCode); merged.push(x)
+    }
+  }
+  return merged
+})
 
 const filteredEligibleItems = computed(() => {
   if (filterDiscipline.value === 'all') return eligibleItems.value
@@ -1420,6 +1494,15 @@ onMounted(runAll)
   font-size: 18px;
   cursor: pointer;
   line-height: 1;
+}
+.discipline-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+  padding-top: 8px;
+  border-top: 1px dashed #e2e8f0;
 }
 </style>
 
