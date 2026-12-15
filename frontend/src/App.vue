@@ -96,6 +96,42 @@
         <strong>动态佔重生效</strong>（总重 {{ weightProfile.totalWeight }}）：{{ weightProfile.triggeredRules.join('；') }}
       </div>
 
+      <!-- JUPAS 六型人格（W/S/C/I/R/E）匹配调节 -->
+      <div class="personality-box">
+        <div class="personality-head">
+          <label class="check-pill" :class="{ checked: usePersonality }">
+            <input type="checkbox" v-model="usePersonality" @change="runAll" />
+            启用 JUPAS 六型人格匹配（W / S / C / I / R / E）
+          </label>
+          <span v-if="usePersonality" class="muted">拖动滑块调整各项倾向分（0–100），实时融入综合匹配度</span>
+        </div>
+        <div v-if="usePersonality" class="personality-grid">
+          <div v-for="t in personalityTraits" :key="t.code" class="trait-item">
+            <div class="trait-top">
+              <span><strong>{{ t.code }}</strong> · {{ t.label }}</span>
+              <span class="score-num">{{ personalityScores[t.code] }}</span>
+            </div>
+            <input
+              type="range"
+              min="0"
+              max="100"
+              step="5"
+              v-model.number="personalityScores[t.code]"
+              @change="runAll"
+            />
+          </div>
+        </div>
+      </div>
+
+      <!-- 功能 B：改分连锁反应提示条 -->
+      <div v-if="simSummary" class="info-banner ripple-banner">
+        <div>
+          <strong>改分连锁反应：</strong>{{ simSummary.headline }}
+          <span v-if="simSummary.statusChanges?.length">；{{ simSummary.statusChanges.join('；') }}</span>
+        </div>
+        <button class="btn-close-dark" @click="simSummary = null">×</button>
+      </div>
+
     </section>
 
     <nav class="tabs">
@@ -106,7 +142,7 @@
         B. 落差分析
       </button>
       <button :class="['tab', { active: activeTab === 'eligible' }]" @click="activeTab = 'eligible'">
-        C. 全合资格清单 ({{ eligibleItems.length }})
+        C. 全合资格清单 ({{ filteredEligibleItems.length }})
       </button>
     </nav>
 
@@ -142,6 +178,9 @@
             <td>
               <div class="status-row">
                 <span :class="['badge', item.gapStatus]">{{ formatStatus(item.gapStatus) }}</span>
+                <span v-if="item.gapToMedian != null" :class="['badge', gapDiffClass(item.gapToMedian)]">
+                  {{ formatGapDiff(item.gapToMedian) }}
+                </span>
                 <span v-if="item.professionalBoostApplied" class="badge orange-soft">专业优先</span>
                 <button
                   class="btn-ai"
@@ -266,6 +305,9 @@
     <section v-if="activeTab === 'eligible'" class="card">
       <div class="filter-bar">
         <input v-model="filterInstitution" class="text-input" placeholder="按大学筛选（如 HKU / CUHK / CityU）" />
+        <select v-model="filterDiscipline" class="text-input">
+          <option v-for="d in disciplineOptions" :key="d.value" :value="d.value">{{ d.label }}</option>
+        </select>
         <select v-model="sortBy" class="text-input" @change="loadEligible">
           <option value="selectivity">按录取门槛率（高→低）</option>
           <option value="best_fit">按综合匹配度（高→低）</option>
@@ -273,12 +315,12 @@
         </select>
         <button class="btn blue" @click="loadEligible" :disabled="loading">筛选</button>
       </div>
-      <table class="data-table" v-if="eligibleItems.length">
+      <table class="data-table" v-if="filteredEligibleItems.length">
         <thead>
           <tr><th>JUPAS</th><th>大学</th><th>课程</th><th>计分法</th><th>总分 / 中位数</th><th>门槛率</th><th>状态</th></tr>
         </thead>
         <tbody>
-          <tr v-for="item in eligibleItems" :key="item.jupasCode">
+          <tr v-for="item in filteredEligibleItems" :key="item.jupasCode">
             <td><strong class="code-tag">{{ item.jupasCode }}</strong></td>
             <td><span class="uni-tag">{{ item.institution }}</span></td>
             <td>{{ item.nameZh || item.jupasCode }}</td>
@@ -309,7 +351,28 @@ const disclaimer = ref('')
 const DEFAULT_TARGET_CODES = 'JS6004,JS6054,JS4412'
 const targetCodesText = ref('')
 const filterInstitution = ref('')
+const filterDiscipline = ref('all')
+const disciplineOptions = [
+  { value: 'all',      label: '全部学科范畴', keywords: [] },
+  { value: 'business', label: '商科 / 金融 / 会计', keywords: ['工商', '商學', '金融', '會計', '經濟', '市場', '管理', '銀行', '保險', '精算', '環球商業', '商業', '酒店', '旅遊'] },
+  { value: 'eng_it',   label: '工程 / 电脑 / 科技', keywords: ['工學', '工程', '計算機', '電腦', '資訊', '數據', '人工智能', '科技', '機械', '電子', '土木', '航空', '創新'] },
+  { value: 'medical',  label: '医疗 / 护理 / 健康', keywords: ['醫學', '中醫', '中藥', '護理', '藥劑', '牙醫', '獸醫', '生物醫學', '復康', '物理治療', '職業治療', '放射', '視光', '健康', '營養', '公共衛生', '言語'] },
+  { value: 'science',  label: '理学 / 数学 / 生命', keywords: ['理學', '科研', '數學', '物理', '化學', '生物', '地球', '環境', '天文', '統計'] },
+  { value: 'arts',     label: '人文 / 语言 / 传理', keywords: ['文學', '中文', '中國語言', '英文', '英語', '翻譯', '歷史', '哲學', '宗教', '藝術', '音樂', '新聞', '傳理', '電影', '媒體', '創意', '文化', '人類學'] },
+  { value: 'soc_law',  label: '社科 / 法律 / 教育', keywords: ['社會', '心理', '政治', '政政', '地理', '法律', '法學', '教育', '體育', '犯罪', '輔導'] },
+  { value: 'arch',     label: '建筑 / 测量 / 设计', keywords: ['建築', '測量', '園境', '城市', '設計', '房地產', '地產'] }
+]
 const sortBy = ref('selectivity')
+const usePersonality = ref(false)
+const personalityTraits = [
+  { code: 'W', label: '务实执行 (W)' },
+  { code: 'S', label: '社交助人 (S)' },
+  { code: 'C', label: '创意表达 (C)' },
+  { code: 'I', label: '探究分析 (I)' },
+  { code: 'R', label: '规范条理 (R)' },
+  { code: 'E', label: '领导开拓 (E)' }
+]
+const personalityScores = reactive({ W: 70, S: 70, C: 70, I: 70, R: 70, E: 70 })
 const top20SortMode = ref('best_fit')
 const sortModes = [
   { value: 'best_fit',    label: '精准匹配（冲稳保）' },
@@ -427,10 +490,33 @@ function clearSubjects() {
   simSummary.value = null
 }
 
-function onDirectGradeChange(subj, val) {
+async function onDirectGradeChange(subj, val) {
+  const prevGrade = grades[subj]
+  const prevEligibleCount = eligibleItems.value.length
+  const prevGapMap = {}
+  gapResults.value.forEach(item => { prevGapMap[item.jupasCode] = item.gapStatus })
+
   grades[subj] = val
   activePresetId.value = 'custom'
-  runAll()
+  await runAll()
+
+  const newEligibleCount = eligibleItems.value.length
+  const delta = newEligibleCount - prevEligibleCount
+  const deltaText = delta > 0
+    ? `合资格学科 +${delta} 个（现 ${newEligibleCount} 个）`
+    : (delta < 0 ? `合资格学科 ${delta} 个（现 ${newEligibleCount} 个）` : `合资格学科维持 ${newEligibleCount} 个`)
+
+  const statusChanges = []
+  gapResults.value.forEach(item => {
+    const oldSt = prevGapMap[item.jupasCode]
+    if (oldSt && oldSt !== item.gapStatus) {
+      statusChanges.push(`${item.jupasCode} 由「${formatStatus(oldSt)}」变为「${formatStatus(item.gapStatus)}」`)
+    }
+  })
+  simSummary.value = {
+    headline: `${subjectLabel(subj)} 由 ${prevGrade} 调整为 ${val} 后，${deltaText}`,
+    statusChanges
+  }
 }
 
 const gapResults = ref([])
@@ -462,6 +548,29 @@ function clearChat(code) {
   chatOpen[code] = false
 }
 
+const filteredEligibleItems = computed(() => {
+  if (filterDiscipline.value === 'all') return eligibleItems.value
+  const opt = disciplineOptions.find(d => d.value === filterDiscipline.value)
+  if (!opt || !opt.keywords.length) return eligibleItems.value
+  return eligibleItems.value.filter(item => {
+    const text = (item.nameZh || '')
+    return opt.keywords.some(kw => text.includes(kw))
+  })
+})
+
+function gapDiffClass(diff) {
+  if (diff > 0) return 'safe'
+  if (diff < 0) return 'below_target'
+  return 'borderline'
+}
+
+function formatGapDiff(diff) {
+  const rounded = Math.round(diff * 100) / 100
+  if (rounded > 0) return `高出 +${rounded} 分`
+  if (rounded < 0) return `欠 ${Math.abs(rounded)} 分`
+  return '刚好达中位'
+}
+
 function formatStatus(status) {
   const map = {
     safe: '稳阵',
@@ -481,7 +590,7 @@ function buildInput(includeAi = false, overrideCodes = null) {
   selectedTopPriorities.value.forEach((p, idx) => { workPriorityRanks[p] = idx + 1 })
   return {
     grades: { ...grades },
-    personalityScores: null,
+    personalityScores: usePersonality.value ? { ...personalityScores } : null,
     dimensionScores: null,
     workPriorityRanks,
     targetJupasCodes: codes,
@@ -1232,6 +1341,60 @@ onMounted(runAll)
 .chat-send {
   padding: 6px 14px;
   font-size: 12.5px;
+}
+
+.personality-box {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+}
+.personality-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.personality-grid {
+  margin-top: 10px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(165px, 1fr));
+  gap: 10px;
+}
+.trait-item {
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 13px;
+}
+.trait-top {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 4px;
+}
+.trait-item input[type="range"] {
+  width: 100%;
+  accent-color: #3DA5D9;
+}
+.ripple-banner {
+  margin-top: 10px;
+  background: #fff7ed;
+  border: 1px solid #fed7aa;
+  color: #9a3412;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+.btn-close-dark {
+  background: transparent;
+  border: none;
+  color: #9a3412;
+  font-size: 18px;
+  cursor: pointer;
+  line-height: 1;
 }
 </style>
 

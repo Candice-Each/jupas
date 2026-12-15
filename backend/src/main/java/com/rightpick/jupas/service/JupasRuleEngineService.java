@@ -459,8 +459,17 @@ public class JupasRuleEngineService {
         boolean gradeCompetitive = "safe".equals(gapStatus) || "borderline".equals(gapStatus);
         boolean profBoost = weightProfile.prioritizeProfessionalProgrammes() && isProf && gradeCompetitive;
         Double dseFitScore = computeNormalizedDseFit(weightedTotal, median, lq);
+        Double personalityFit = computePersonalityFitScore(input.personalityScores(), prog);
+        Map<String, Double> effectiveDims = input.dimensionScores() != null
+                ? new LinkedHashMap<>(input.dimensionScores())
+                : new LinkedHashMap<>();
+        if (personalityFit != null) {
+            effectiveDims.putIfAbsent(DynamicWeightingService.DIM_INTEREST_FIELD, personalityFit);
+            effectiveDims.putIfAbsent(DynamicWeightingService.DIM_DEPT_FEATURE, personalityFit);
+            notes.add("六型人格匹配度：" + Math.round(personalityFit) + "%");
+        }
         Double composite = weightingService.computeCompositeScore(
-                weightProfile, input.dimensionScores(), dseFitScore, isProf && gradeCompetitive, eligible
+                weightProfile, effectiveDims.isEmpty() ? null : effectiveDims, dseFitScore, isProf && gradeCompetitive, eligible
         );
 
         Double selectivityPct = null;
@@ -549,6 +558,34 @@ public class JupasRuleEngineService {
                 "diffs", diffs,
                 "disclaimer", DISCLAIMER
         );
+    }
+
+    /**
+     * 計算學生 JUPAS 六型人格（W/S/C/I/R/E，0~100）與課程人格標籤（0/1）的契合度（0~100）
+     */
+    private Double computePersonalityFitScore(Map<String, Double> scores, Programme prog) {
+        if (scores == null || scores.isEmpty() || prog == null) return null;
+        Map<String, Integer> progTraits = new LinkedHashMap<>();
+        progTraits.put("W", prog.getPersonalityW());
+        progTraits.put("S", prog.getPersonalityS());
+        progTraits.put("C", prog.getPersonalityC());
+        progTraits.put("I", prog.getPersonalityI());
+        progTraits.put("R", prog.getPersonalityR());
+        progTraits.put("E", prog.getPersonalityE());
+
+        double matchedSum = 0.0;
+        int matchedCount = 0;
+        for (Map.Entry<String, Integer> e : progTraits.entrySet()) {
+            if (e.getValue() != null && e.getValue() > 0) {
+                Double s = scores.get(e.getKey());
+                if (s != null) {
+                    matchedSum += Math.max(0.0, Math.min(100.0, s));
+                    matchedCount++;
+                }
+            }
+        }
+        if (matchedCount == 0) return null;
+        return round4(matchedSum / matchedCount);
     }
 
     private Double computeNormalizedDseFit(Double weightedTotal, Double median, Double lq) {
