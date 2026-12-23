@@ -12,6 +12,7 @@ spring:
     show-sql: false
 
 jupas:
+  jupas:
   business:
     weight-before-best-n: true
     hkust-6th-bonus-ratio: 0.05
@@ -20,20 +21,18 @@ jupas:
     borderline-delta-from-lq: 1.0
     api-key-auth-enabled: false
     hirag-endpoint: ""
-    hirag-api-key: ""
-    llm-base-url: "https://apihub.agnes-ai.com/v1"
-    llm-model-name: "agnes-2.5-flash"
-    llm-api-keys:
-      - "sk-6ESdrpOlA90MtHm596savZPyy0AEl9l4JYbbxEaAeY4WiYOb"
-      - "sk-PX8OnyMjE9SIUxVcw9kvpfsRMILcdBE8oECVdpoHHIbYQxpr"
+    hirag-api-key: "sk-6ESdrpOlA90MtHm596savZPyy0AEl9l4JYbbxEaAeY4WiYOb"
+    designated-subjects-by-code:
+      JS5101: [BIO, CHEM, PHY, MATH_M1, MATH_M2]
+      JS5312: [CHEM, ECON, PHY, MATH_M1, MATH_M2]
+      JS5332: [CHEM, ECON, PHY, MATH_M1, MATH_M2]
+    # HiRAG 服务配置（老板确认 LLM 用 HiRAG）
     science-subjects:
       - BIO
       - CHEM
       - PHY
       - IS
-      - CS_PHY_CHEM
-      - CS_CHEM_BIO
-      - CS_PHY_BIO
+      - CS
     category-a-subjects:
       - CHI
       - ENG
@@ -53,9 +52,7 @@ jupas:
       - PHY
       - BAFS
       - DAT
-      - HMSC
       - ICT
-      - TL
       - VA
       - MUSIC
       - PE
@@ -67,7 +64,7 @@ jupas:
       - physiotherapy
       - 物理治療
       - radiography
-      - 放射
+      - 放射治療
       - nursing
       - 護理
       - education
@@ -77,25 +74,3 @@ jupas:
       - computer
       - programming
       - 計算
-      - 牙醫
-      - 藥劑
-      - 醫療化驗
-    designated-subjects-by-code:
-      JS5101:
-        - BIO
-        - CHEM
-        - PHY
-        - MATH_M1
-        - MATH_M2
-      JS5312:
-        - CHEM
-        - ECON
-        - PHY
-        - MATH_M1
-        - MATH_M2
-      JS5332:
-        - CHEM
-        - ECON
-        - PHY
-        - MATH_M1
-        - MATH_M2

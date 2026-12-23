@@ -198,6 +198,23 @@
                   {{ aiLoading[item.jupasCode] ? 'AI 生成中...' : (item.aiAdvice ? '重新生成建议' : 'AI 追分建议') }}
                 </button>
               </div>
+              <div v-if="item.formulaBreakdown" class="formula-mini">
+                <div class="formula-mini-head" @click="toggleExpand('gap_' + item.jupasCode)">
+                  <strong>算式透視：</strong><code>{{ item.formulaBreakdown }}</code>
+                  <span class="link-toggle">{{ expanded['gap_' + item.jupasCode] ? '收起詳解 ▲' : '展開繁體含義 ▼' }}</span>
+                </div>
+                <div v-if="expanded['gap_' + item.jupasCode]" class="explain-grid" style="margin-top:8px;">
+                  <div class="explain-item"><strong>① 錄取落差算式：</strong>{{ buildGapFormulaZh(item) }}</div>
+                  <div class="explain-item"><strong>② 跨校門檻率含義：</strong>{{ buildSelectivityFormulaZh(item) }}</div>
+                  <div class="explain-item"><strong>③ 綜合匹配度算式：</strong>{{ buildMatchFormulaZh(item) }}</div>
+                  <div class="explain-item" v-if="item.steps && item.steps.length">
+                    <strong>④ 逐科明細：</strong>
+                    <span v-for="(s, si) in item.steps" :key="si" class="step-chip">
+                      {{ s.subject }}({{ s.rawGrade }}→{{ s.convertedScore }}×{{ s.weight }}={{ s.weightedScore }}｜{{ formatRoleZh(s.role) }})
+                    </span>
+                  </div>
+                </div>
+              </div>
               <div v-for="(n, idx) in item.notes" :key="idx" class="note-line">{{ n }}</div>
               <div v-if="chatOpen[item.jupasCode] || item.aiAdvice" class="chat-panel">
                 <div class="chat-head">
@@ -301,22 +318,46 @@
             </div>
           </div>
           <div v-if="expanded[item.jupasCode]" class="steps-box">
+            <div class="formula-banner" v-if="item.formulaBreakdown">
+              <div class="formula-title">【詳細計分算式】（計分規則：{{ item.calculationMethodName }}；先加權再挑選最佳科目）</div>
+              <code class="formula-expr">{{ item.formulaBreakdown }}</code>
+            </div>
             <table class="data-table" v-if="item.steps && item.steps.length">
               <thead>
-                <tr><th>科目</th><th>原始等级</th><th>换算分</th><th>权重</th><th>加权分</th><th>角色</th></tr>
+                <tr>
+                  <th>科目</th>
+                  <th>原始等級</th>
+                  <th>院校換算分</th>
+                  <th>科目權重</th>
+                  <th>加權得分</th>
+                  <th>計分角色與含義</th>
+                </tr>
               </thead>
               <tbody>
-                <tr v-for="s in item.steps" :key="s.subject">
+                <tr v-for="s in item.steps" :key="s.subject + '_' + s.role">
                   <td><strong>{{ s.subject }}</strong></td>
                   <td>{{ s.rawGrade }}</td>
                   <td>{{ s.convertedScore }}</td>
                   <td>×{{ s.weight }}</td>
                   <td><strong class="score-num">{{ s.weightedScore }}</strong></td>
-                  <td><span class="badge">{{ s.role }}</span></td>
+                  <td><span class="badge">{{ formatRoleZh(s.role) }}</span></td>
                 </tr>
               </tbody>
             </table>
-            <p v-else class="muted">{{ item.notes?.join('；') || '暂无算式明细' }}</p>
+            <div class="explain-grid">
+              <div class="explain-item">
+                <strong>① 錄取落差算式：</strong>{{ buildGapFormulaZh(item) }}
+              </div>
+              <div class="explain-item">
+                <strong>② 跨校門檻率含義：</strong>{{ buildSelectivityFormulaZh(item) }}
+              </div>
+              <div class="explain-item">
+                <strong>③ 綜合匹配度算式：</strong>{{ buildMatchFormulaZh(item) }}
+              </div>
+            </div>
+            <div v-if="item.notes && item.notes.length" class="formula-notes">
+              <strong>系統核對備註：</strong>{{ item.notes.join('；') }}
+            </div>
           </div>
         </div>
       </div>
@@ -339,18 +380,38 @@
       </div>
       <table class="data-table" v-if="filteredEligibleItems.length">
         <thead>
-          <tr><th>JUPAS</th><th>大学</th><th>课程</th><th>计分法</th><th>总分 / 中位数</th><th>门槛率</th><th>状态</th></tr>
+          <tr><th>JUPAS</th><th>大學</th><th>課程</th><th>計分法</th><th>總分 / 中位數</th><th>門檻率</th><th>狀態</th><th>算式</th></tr>
         </thead>
         <tbody>
-          <tr v-for="item in filteredEligibleItems" :key="item.jupasCode">
-            <td><strong class="code-tag">{{ item.jupasCode }}</strong></td>
-            <td><span class="uni-tag">{{ item.institution }}</span></td>
-            <td>{{ item.nameZh || item.jupasCode }}</td>
-            <td>{{ item.calculationMethodName }}</td>
-            <td><strong class="score-num">{{ item.weightedTotal ?? '-' }}</strong> / {{ item.median ?? '-' }}</td>
-            <td>{{ item.selectivityPct != null ? Math.round(item.selectivityPct) + '%' : '-' }}</td>
-            <td><span :class="['badge', item.gapStatus]">{{ formatStatus(item.gapStatus) }}</span></td>
-          </tr>
+          <template v-for="item in filteredEligibleItems" :key="item.jupasCode">
+            <tr>
+              <td><strong class="code-tag">{{ item.jupasCode }}</strong></td>
+              <td><span class="uni-tag">{{ item.institution }}</span></td>
+              <td>{{ item.nameZh || item.jupasCode }}</td>
+              <td>{{ item.calculationMethodName }}</td>
+              <td><strong class="score-num">{{ item.weightedTotal ?? '-' }}</strong> / {{ item.median ?? '-' }}</td>
+              <td>{{ item.selectivityPct != null ? Math.round(item.selectivityPct) + '%' : '-' }}</td>
+              <td><span :class="['badge', item.gapStatus]">{{ formatStatus(item.gapStatus) }}</span></td>
+              <td>
+                <button class="btn-link" @click="toggleExpand('elig_' + item.jupasCode)">
+                  {{ expanded['elig_' + item.jupasCode] ? '收起 ▲' : '算式 ▼' }}
+                </button>
+              </td>
+            </tr>
+            <tr v-if="expanded['elig_' + item.jupasCode]">
+              <td colspan="8" class="elig-expand-cell">
+                <div class="formula-banner" v-if="item.formulaBreakdown">
+                  <div class="formula-title">【詳細計分算式】（{{ item.calculationMethodName }}；先加權再挑科）</div>
+                  <code class="formula-expr">{{ item.formulaBreakdown }}</code>
+                </div>
+                <div class="explain-grid">
+                  <div class="explain-item"><strong>① 錄取落差算式：</strong>{{ buildGapFormulaZh(item) }}</div>
+                  <div class="explain-item"><strong>② 跨校門檻率含義：</strong>{{ buildSelectivityFormulaZh(item) }}</div>
+                  <div class="explain-item"><strong>③ 綜合匹配度算式：</strong>{{ buildMatchFormulaZh(item) }}</div>
+                </div>
+              </td>
+            </tr>
+          </template>
         </tbody>
       </table>
       <p v-else class="empty-tip">当前筛选条件下暂无合资格课程。</p>
@@ -364,7 +425,7 @@
 
 <script setup>
 import { reactive, ref, computed, onMounted } from 'vue'
-import { jupasApi } from './api/jupas'
+import { jupasApi } from './api'
 
 const activeTab = ref('top20')
 const loading = ref(false)
@@ -843,6 +904,47 @@ async function changeTop20Mode(mode) {
 
 function toggleExpand(code) {
   expanded[code] = !expanded[code]
+}
+
+function formatRoleZh(role) {
+  const map = {
+    REQUIRED: '核心必修（必須計入總分）',
+    POOL_REQUIRED: '指定選修池（必須從指定科目組選取最高分）',
+    BEST_N: '最佳 N 科（按加權後分數由高至低挑選）',
+    BONUS_6TH: '第 6 科額外加分（按院校比例折算累加）',
+    BONUS_7TH: '第 7 科額外加分（0.2× 第 7 最佳科）',
+  }
+  return map[role] || role || '計入科目'
+}
+
+function buildGapFormulaZh(item) {
+  if (item.weightedTotal == null || item.median == null) {
+    return '該課程暫缺歷史中位數或計分條件，無法計算落差。'
+  }
+  const diff = (item.weightedTotal - item.median).toFixed(2)
+  const sign = Number(diff) >= 0 ? `+${diff}` : diff
+  const lqTxt = item.lowerQuartile != null
+    ? `下四分位 ${item.lowerQuartile}（邊緣線 = ${item.lowerQuartile} − 1.0 = ${(item.lowerQuartile - 1.0).toFixed(2)}）`
+    : `無下四分位，邊緣線按中位數×94% = ${(item.median * 0.94).toFixed(2)}`
+  return `你的加權總分 ${item.weightedTotal} − 參考中位數 ${item.median} = ${sign} 分；穩陣門檻 ≥ 中位數（${item.median}），${lqTxt} → 判定為「${formatStatus(item.gapStatus)}」。`
+}
+
+function buildSelectivityFormulaZh(item) {
+  if (item.selectivityPct == null) {
+    return '暫無跨校門檻率（缺少中位數或滿分基準）。'
+  }
+  return `門檻率 ${Math.round(item.selectivityPct)}%（由中位數 ${item.median ?? '-'} ÷ 該課程全 5** 滿分 ${item.maxPossibleScore ?? '-'} 反推平均所需等效 DSE 等級，再 ÷ 7 × 100%，用以消除 7 分制與 8.5 分制差異）。`
+}
+
+function buildMatchFormulaZh(item) {
+  const parts = []
+  if (item.compositeRankScore != null) parts.push(`綜合匹配分 ${item.compositeRankScore}`)
+  if (item.personalityFitPct != null) parts.push(`六型人格契合度 ${Math.round(item.personalityFitPct)}%`)
+  if (item.attributeMatchPct != null) parts.push(`問卷畫像接近度 ${Math.round(item.attributeMatchPct)}%`)
+  if (item.professionalBoostApplied) parts.push('已觸發「高薪／專業人士」11 維動態佔重加權')
+  return parts.length
+    ? parts.join(' ｜ ') + '（按 11 維動態佔重加權平均，並結合選修科親和度微調）。'
+    : '按 DSE 成績配合度與 11 維基礎佔重計算。'
 }
 
 onMounted(runAll)
@@ -1503,6 +1605,81 @@ onMounted(runAll)
   margin-bottom: 14px;
   padding-top: 8px;
   border-top: 1px dashed #e2e8f0;
+}
+
+.formula-banner {
+  background: #f0f7ff;
+  border: 1px solid #cce3f8;
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+}
+.formula-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #1b365d;
+  margin-bottom: 4px;
+}
+.formula-expr {
+  display: block;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  color: #0f4c81;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.explain-grid {
+  display: grid;
+  gap: 6px;
+  margin-top: 10px;
+  padding: 10px 12px;
+  background: #f8fafc;
+  border-left: 3px solid #2b8cbf;
+  border-radius: 4px;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: #334155;
+}
+.formula-notes {
+  margin-top: 8px;
+  font-size: 12px;
+  color: #64748b;
+}
+.formula-mini {
+  background: #f4f9ff;
+  border: 1px solid #d7e8f8;
+  border-radius: 6px;
+  padding: 8px 10px;
+  margin-bottom: 6px;
+  font-size: 12px;
+}
+.formula-mini-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  cursor: pointer;
+}
+.step-chip {
+  display: inline-block;
+  margin: 2px 6px 2px 0;
+  padding: 2px 6px;
+  background: #eef4fa;
+  border-radius: 4px;
+  font-size: 11.5px;
+}
+.btn-link {
+  background: none;
+  border: none;
+  color: #2b8cbf;
+  font-weight: 600;
+  cursor: pointer;
+  font-size: 12px;
+  padding: 2px 4px;
+}
+.elig-expand-cell {
+  background: #fafdff;
+  padding: 12px !important;
 }
 </style>
 

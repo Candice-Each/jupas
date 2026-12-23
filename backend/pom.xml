@@ -10,9 +10,9 @@
   </parent>
 
   <groupId>com.rightpick</groupId>
-  <artifactId>jupas-engine</artifactId>
-  <version>0.1.0-SNAPSHOT</version>
-  <name>RightPick JUPAS 2.0 Backend</name>
+  <artifactId>jupas-api</artifactId>
+  <version>2.0.0</version>
+  <name>RightPick JUPAS 2.0 API</name>
 
   <properties>
     <java.version>17</java.version>
@@ -44,6 +44,15 @@
   </dependencies>
 
   <build>
+    <sourceDirectory>src</sourceDirectory>
+    <resources>
+      <resource>
+        <directory>.</directory>
+        <includes>
+          <include>application*.yml</include>
+        </includes>
+      </resource>
+    </resources>
     <plugins>
       <plugin>
         <groupId>org.springframework.boot</groupId>
