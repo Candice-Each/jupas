@@ -18,8 +18,8 @@ public class JupasBusinessConfig {
     private Double safeDeltaFromMedian;
     private Double borderlineDeltaFromLq;
     private boolean apiKeyAuthEnabled = false;
-    private String hiragEndpoint = "";
-    private String hiragApiKey = "";
+    private String ragEndpoint = "";
+    private String ragApiKey = "";
 
     private List<String> scienceSubjects = new ArrayList<>();
     private List<String> categoryASubjects = new ArrayList<>();
@@ -38,10 +38,10 @@ public class JupasBusinessConfig {
     public void setBorderlineDeltaFromLq(Double borderlineDeltaFromLq) { this.borderlineDeltaFromLq = borderlineDeltaFromLq; }
     public boolean isApiKeyAuthEnabled() { return apiKeyAuthEnabled; }
     public void setApiKeyAuthEnabled(boolean apiKeyAuthEnabled) { this.apiKeyAuthEnabled = apiKeyAuthEnabled; }
-    public String getHiragEndpoint() { return hiragEndpoint; }
-    public void setHiragEndpoint(String hiragEndpoint) { this.hiragEndpoint = hiragEndpoint; }
-    public String getHiragApiKey() { return hiragApiKey; }
-    public void setHiragApiKey(String hiragApiKey) { this.hiragApiKey = hiragApiKey; }
+    public String getRagEndpoint() { return ragEndpoint; }
+    public void setRagEndpoint(String ragEndpoint) { this.ragEndpoint = ragEndpoint; }
+    public String getRagApiKey() { return ragApiKey; }
+    public void setRagApiKey(String ragApiKey) { this.ragApiKey = ragApiKey; }
     public List<String> getScienceSubjects() { return scienceSubjects; }
     public void setScienceSubjects(List<String> scienceSubjects) { this.scienceSubjects = scienceSubjects; }
     public List<String> getCategoryASubjects() { return categoryASubjects; }

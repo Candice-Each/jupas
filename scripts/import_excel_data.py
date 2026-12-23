@@ -7,7 +7,7 @@
 
 用法：
   pip install openpyxl
-  python scripts/import_rp_formula.py RP-Formula.xlsx database/seed_full.sql
+  python scripts/import_excel_data.py RP-Formula.xlsx sql/03_programmes.sql
 """
 import sys
 from pathlib import Path
@@ -25,7 +25,7 @@ def sql_val(v):
 
 def main():
     if len(sys.argv) < 3:
-        print("Usage: python import_rp_formula.py <RP-Formula.xlsx> <output.sql>")
+        print("Usage: python import_excel_data.py <RP-Formula.xlsx> <output.sql>")
         sys.exit(1)
 
     xlsx_path = Path(sys.argv[1])

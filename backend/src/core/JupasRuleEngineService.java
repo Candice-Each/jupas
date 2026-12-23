@@ -141,7 +141,7 @@ public class JupasRuleEngineService {
     private final JdbcTemplate jdbcTemplate;
     private final JupasBusinessConfig config;
     private final DynamicWeightingService weightingService;
-    private final HiRagAdviceService hiRagAdviceService;
+    private final AiAdviceService aiAdviceService;
     private final ProfileMatchService profileMatchService;
 
     public JupasRuleEngineService(
@@ -151,7 +151,7 @@ public class JupasRuleEngineService {
             JdbcTemplate jdbcTemplate,
             JupasBusinessConfig config,
             DynamicWeightingService weightingService,
-            HiRagAdviceService hiRagAdviceService,
+            AiAdviceService aiAdviceService,
             ProfileMatchService profileMatchService
     ) {
         this.programmeRepo = programmeRepo;
@@ -160,7 +160,7 @@ public class JupasRuleEngineService {
         this.jdbcTemplate = jdbcTemplate;
         this.config = config;
         this.weightingService = weightingService;
-        this.hiRagAdviceService = hiRagAdviceService;
+        this.aiAdviceService = aiAdviceService;
         this.profileMatchService = profileMatchService;
     }
 
@@ -530,7 +530,7 @@ public class JupasRuleEngineService {
                 null
         );
         if (Boolean.TRUE.equals(input.includeAiAdvice())) {
-            String advice = hiRagAdviceService.generateAdvice(baseEval);
+            String advice = aiAdviceService.generateAdvice(baseEval);
             return new ProgrammeEvalDto(
                     baseEval.jupasCode(), baseEval.institution(), baseEval.nameZh(), baseEval.categoryId(),
                     baseEval.disciplineType(), baseEval.calculationMethodName(), baseEval.eligible(), baseEval.notes(),

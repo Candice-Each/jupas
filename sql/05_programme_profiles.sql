@@ -1,3 +1,4 @@
+-- RightPick JUPAS Programme Multi-Attribute Profiles
 SET NAMES utf8mb4;
 USE rightpick_jupas;
 

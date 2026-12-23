@@ -5,8 +5,8 @@
 ## 快速開始（Windows）
 
 ```powershell
-# 1. 解壓到 D:\GitHub\jupas\scripts\jupas_450_pipeline 並進入目錄
-cd D:\GitHub\jupas\scripts\jupas_450_pipeline
+# 1. 解壓到 D:\GitHub\jupas\scripts\crawler 並進入目錄
+cd D:\GitHub\jupas\scripts\crawler
 
 # 2. 安裝依賴
 pip install -r requirements.txt
@@ -18,7 +18,7 @@ copy .env.example .env
 # 4. （可選）將各大學官方 Admission Scores PDF 放入 data\pdfs\ 目錄
 
 # 5. 一鍵執行全流程（自動跳過 j.xlsx 既有的 182 門課）
-python run_all.py --xlsx "D:\GitHub\jupas\j.xlsx"
+python run_pipeline.py --xlsx "D:\GitHub\jupas\j.xlsx"
 ```
 
 ## 輸出成果（位於 `output/` 目錄）
@@ -27,5 +27,5 @@ python run_all.py --xlsx "D:\GitHub\jupas\j.xlsx"
 3. `review_anomalies.xlsx`：自動校驗篩出的異常課程（通常僅佔 5%–10%），人工只需抽檢此表。
 
 ## 斷點續傳與單步執行
-- `step1_crawl_jupas.py` 與 `step3_llm_extract.py` 均支援斷點續傳，中斷後重跑會自動跳過已完成課程。
-- 若想把結果直接送進本機後端草稿審核隊列，執行 `python step4_validate_and_export.py --push-drafts`。
+- `crawl_jupas.py` 與 `extract_rules_llm.py` 均支援斷點續傳，中斷後重跑會自動跳過已完成課程。
+- 若想把結果直接送進本機後端草稿審核隊列，執行 `python export_data.py --push-drafts`。

@@ -121,7 +121,7 @@ def write_sql(profiles, sql_path):
 
 if __name__ == "__main__":
     if len(sys.argv) < 3:
-        print("Usage: python3 aggregate_survey_profiles.py <input.csv> <output.sql> [output.json]")
+        print("Usage: python3 build_programme_profiles.py <input.csv> <output.sql> [output.json]")
         sys.exit(1)
     profiles = aggregate_csv(sys.argv[1])
     write_sql(profiles, sys.argv[2])

@@ -20,16 +20,16 @@ import java.util.stream.Collectors;
 
 /**
  * 追分建议与多轮追问服务：
- * - 优先调用独立 HiRAG 端点；未配置或异常时自动走 OpenAI 兼容 LLM（支持多 Key 故障切换）。
+ * - 优先调用独立 RAG 端点；未配置或异常时自动走 OpenAI 兼容 LLM（支持多 Key 故障切换）。
  * - 超时时间提升至 60s，避免 LLM 生成较慢时触发超时。
  */
 @Service
-public class HiRagAdviceService {
+public class AiAdviceService {
 
     private final JupasBusinessConfig config;
     private final RestTemplate restTemplate;
 
-    public HiRagAdviceService(JupasBusinessConfig config) {
+    public AiAdviceService(JupasBusinessConfig config) {
         this.config = config;
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(10000);
@@ -69,15 +69,15 @@ public class HiRagAdviceService {
     }
 
     private String askModel(String systemPrompt, List<AiChatMessage> history, String question) {
-        // 1. 若配置了独立 HiRAG 端点，优先走 HiRAG
-        if (config.getHiragEndpoint() != null && !config.getHiragEndpoint().isBlank()) {
-            String hiRagAns = callHiRag(systemPrompt, history, question);
-            if (hiRagAns != null) {
-                return hiRagAns;
+        // 1. 若配置了独立 RAG 端点，优先走 RAG
+        if (config.getRagEndpoint() != null && !config.getRagEndpoint().isBlank()) {
+            String ragAns = callRagEndpoint(systemPrompt, history, question);
+            if (ragAns != null) {
+                return ragAns;
             }
         }
 
-        // 2. 走 OpenAI 兼容 LLM（Agnes API Hub，多 Key 容错）
+        // 2. 走 OpenAI 兼容 LLM（LLM API Hub，多 Key 容错）
         if (config.getLlmBaseUrl() == null || config.getLlmBaseUrl().isBlank()
                 || config.getLlmApiKeys() == null || config.getLlmApiKeys().isEmpty()) {
             return "尚未配置 LLM API Key。";
@@ -85,12 +85,12 @@ public class HiRagAdviceService {
         return callOpenAiCompatibleLlm(systemPrompt, history, question);
     }
 
-    private String callHiRag(String systemPrompt, List<AiChatMessage> history, String question) {
+    private String callRagEndpoint(String systemPrompt, List<AiChatMessage> history, String question) {
         try {
             HttpHeaders headers = new HttpHeaders();
             headers.setContentType(MediaType.APPLICATION_JSON);
-            if (config.getHiragApiKey() != null && !config.getHiragApiKey().isBlank()) {
-                headers.setBearerAuth(config.getHiragApiKey());
+            if (config.getRagApiKey() != null && !config.getRagApiKey().isBlank()) {
+                headers.setBearerAuth(config.getRagApiKey());
             }
             StringBuilder merged = new StringBuilder(systemPrompt).append("\n");
             for (AiChatMessage m : history) {
@@ -98,14 +98,14 @@ public class HiRagAdviceService {
             }
             merged.append("user: ").append(question);
             var req = new HttpEntity<>(Map.of("query", merged.toString()), headers);
-            ResponseEntity<JsonNode> resp = restTemplate.postForEntity(config.getHiragEndpoint(), req, JsonNode.class);
+            ResponseEntity<JsonNode> resp = restTemplate.postForEntity(config.getRagEndpoint(), req, JsonNode.class);
             if (resp.getStatusCode().is2xxSuccessful() && resp.getBody() != null) {
                 JsonNode body = resp.getBody();
                 if (body.hasNonNull("answer")) return body.get("answer").asText();
                 if (body.hasNonNull("response")) return body.get("response").asText();
             }
         } catch (Exception ignored) {
-            // HiRAG 异常时自动回退到 Agnes LLM
+            // RAG 异常时自动回退到 OpenAI 兼容 LLM
         }
         return null;
     }

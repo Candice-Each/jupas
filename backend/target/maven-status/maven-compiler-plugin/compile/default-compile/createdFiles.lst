@@ -23,6 +23,7 @@ jupas\data\Programme.class
 jupas\api\ApiKeyFilter$WindowCounter.class
 jupas\data\CalculationMethodRepository.class
 jupas\data\ProgrammeProfile.class
+jupas\core\AiAdviceService.class
 jupas\data\CalculationMethod.class
 jupas\api\JupasDtos$ProgrammeSummaryDto.class
 jupas\api\JupasDtos$CalculationStep.class
@@ -40,5 +41,4 @@ jupas\api\JupasDtos$ProgrammeDetailDto.class
 jupas\api\JupasDtos$StudentScoresRequest.class
 jupas\core\ProfileMatchService$MatchResult.class
 jupas\api\JupasDtos$SimulateDiffDto.class
-jupas\core\HiRagAdviceService.class
 jupas\data\QuestionnaireResponse.class

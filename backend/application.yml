@@ -19,8 +19,8 @@ jupas:
     safe-delta-from-median: 0.0
     borderline-delta-from-lq: 1.0
     api-key-auth-enabled: false
-    hirag-endpoint: ""
-    hirag-api-key: ""
+    rag-endpoint: ""
+    rag-api-key: ""
     llm-base-url: "${LLM_BASE_URL:https://apihub.agnes-ai.com/v1}"
     llm-model-name: "${LLM_MODEL_NAME:agnes-2.5-flash}"
     llm-api-keys: []

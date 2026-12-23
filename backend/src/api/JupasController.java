@@ -16,7 +16,7 @@ import jupas.data.ProgrammeRepository;
 import jupas.data.ProgrammeWeightRepository;
 import jupas.data.QuestionnaireResponseRepository;
 import jupas.core.DynamicWeightingService;
-import jupas.core.HiRagAdviceService;
+import jupas.core.AiAdviceService;
 import jupas.core.JupasRuleEngineService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -42,7 +42,7 @@ public class JupasController {
     private final ProgrammeProfileRepository profileRepo;
     private final ProgrammeWeightRepository weightRepo;
     private final CalculationMethodRepository methodRepo;
-    private final HiRagAdviceService hiRagAdviceService;
+    private final AiAdviceService aiAdviceService;
     private final JupasBusinessConfig config;
     private final ObjectMapper objectMapper;
 
@@ -55,7 +55,7 @@ public class JupasController {
             ProgrammeProfileRepository profileRepo,
             ProgrammeWeightRepository weightRepo,
             CalculationMethodRepository methodRepo,
-            HiRagAdviceService hiRagAdviceService,
+            AiAdviceService aiAdviceService,
             JupasBusinessConfig config,
             ObjectMapper objectMapper
     ) {
@@ -67,7 +67,7 @@ public class JupasController {
         this.profileRepo = profileRepo;
         this.weightRepo = weightRepo;
         this.methodRepo = methodRepo;
-        this.hiRagAdviceService = hiRagAdviceService;
+        this.aiAdviceService = aiAdviceService;
         this.config = config;
         this.objectMapper = objectMapper;
     }
@@ -237,7 +237,7 @@ public class JupasController {
     // =========================================================================
 
     @PostMapping("/jupas/ai-chat")
-    @Operation(summary = "9. 单门课程 AI 追分建议与多轮追问（HiRAG / LLM）")
+    @Operation(summary = "9. 单门课程 AI 追分建议与多轮追问（AI 顾问）")
     public ResponseEntity<ApiResponse<Map<String, Object>>> aiChat(@Valid @RequestBody AiChatRequest req) {
         return programmeRepo.findByJupasCode(req.jupasCode().trim().toUpperCase(Locale.ROOT))
                 .map(prog -> {
@@ -245,8 +245,8 @@ public class JupasController {
                     ProgrammeEvalDto eval = engineService.evaluateProgramme(evalReq, prog);
                     String answer = (req.history() == null || req.history().isEmpty())
                             && (req.question() == null || req.question().isBlank())
-                            ? hiRagAdviceService.generateAdvice(eval)
-                            : hiRagAdviceService.chatFollowUp(eval, req.history(), req.question());
+                            ? aiAdviceService.generateAdvice(eval)
+                            : aiAdviceService.chatFollowUp(eval, req.history(), req.question());
                     Map<String, Object> data = new LinkedHashMap<>();
                     data.put("jupasCode", prog.getJupasCode());
                     data.put("programmeName", prog.getNameZh() != null ? prog.getNameZh() : prog.getJupasCode());
@@ -381,7 +381,7 @@ public class JupasController {
         long progCount = programmeRepo.count();
         long weightCount = weightRepo.count();
         long methodCount = methodRepo.count();
-        boolean aiConfigured = (config.getHiragEndpoint() != null && !config.getHiragEndpoint().isBlank())
+        boolean aiConfigured = (config.getRagEndpoint() != null && !config.getRagEndpoint().isBlank())
                 || (config.getLlmApiKeys() != null && !config.getLlmApiKeys().isEmpty());
 
         Map<String, Object> data = new LinkedHashMap<>();

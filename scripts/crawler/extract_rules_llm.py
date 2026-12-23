@@ -118,7 +118,7 @@ def main():
 
     raw_path = DATA_DIR / "raw_programmes.jsonl"
     if not raw_path.exists():
-        raise FileNotFoundError(f"找不到 {raw_path}，請先執行 step1_crawl_jupas.py")
+        raise FileNotFoundError(f"找不到 {raw_path}，請先執行 crawl_jupas.py")
 
     out_path = DATA_DIR / "structured_programmes.jsonl"
     done = load_done_codes(out_path)

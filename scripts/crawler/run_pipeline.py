@@ -19,10 +19,10 @@ if __name__ == "__main__":
     args = parser.parse_args()
 
     py = sys.executable
-    run([py, "step1_crawl_jupas.py", "--xlsx", str(args.xlsx)])
-    run([py, "step2_parse_scores_pdf.py"])
-    run([py, "step3_llm_extract.py", "--xlsx", str(args.xlsx)])
-    step4_cmd = [py, "step4_validate_and_export.py"]
+    run([py, "crawl_jupas.py", "--xlsx", str(args.xlsx)])
+    run([py, "parse_scores_pdf.py"])
+    run([py, "extract_rules_llm.py", "--xlsx", str(args.xlsx)])
+    step4_cmd = [py, "export_data.py"]
     if args.push_drafts:
         step4_cmd.append("--push-drafts")
     run(step4_cmd)
