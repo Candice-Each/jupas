@@ -78,9 +78,9 @@ public class AiAdviceService {
         }
 
         // 2. 走 OpenAI 兼容 LLM（LLM API Hub，多 Key 容错）
-        if (config.getLlmBaseUrl() == null || config.getLlmBaseUrl().isBlank()
-                || config.getLlmApiKeys() == null || config.getLlmApiKeys().isEmpty()) {
-            return "尚未配置 LLM API Key。";
+        List<String> effectiveKeys = resolveLlmKeys();
+        if (config.getLlmBaseUrl() == null || config.getLlmBaseUrl().isBlank() || effectiveKeys.isEmpty()) {
+            return "尚未配置 LLM_API_KEY。";
         }
         return callOpenAiCompatibleLlm(systemPrompt, history, question);
     }
@@ -134,7 +134,7 @@ public class AiAdviceService {
         );
 
         String lastError = null;
-        for (String apiKey : config.getLlmApiKeys()) {
+        for (String apiKey : resolveLlmKeys()) {
             if (apiKey == null || apiKey.isBlank()) continue;
             try {
                 HttpHeaders headers = new HttpHeaders();
@@ -154,5 +154,20 @@ public class AiAdviceService {
             }
         }
         return lastError != null ? ("AI 建议暂不可用：" + lastError) : null;
+    }
+
+    private List<String> resolveLlmKeys() {
+        List<String> keys = new ArrayList<>();
+        if (config.getLlmApiKey() != null && !config.getLlmApiKey().isBlank()) {
+            keys.add(config.getLlmApiKey().trim());
+        }
+        if (config.getLlmApiKeys() != null) {
+            for (String k : config.getLlmApiKeys()) {
+                if (k != null && !k.isBlank() && !keys.contains(k.trim())) {
+                    keys.add(k.trim());
+                }
+            }
+        }
+        return keys;
     }
 }

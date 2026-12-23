@@ -17,7 +17,11 @@ public class JupasBusinessConfig {
     private Boolean polyu6thBonusWeighted;
     private Double safeDeltaFromMedian;
     private Double borderlineDeltaFromLq;
-    private boolean apiKeyAuthEnabled = false;
+    private boolean apiKeyAuthEnabled = true;
+    private String rateLimitStore = "memory";
+    private int sessionTtlHours = 168;
+    private List<String> allowedOrigins = new ArrayList<>(List.of("http://localhost:5173", "http://127.0.0.1:5173"));
+    private List<String> trustedProxies = new ArrayList<>(List.of("127.0.0.1", "::1", "0:0:0:0:0:0:0:1"));
     private String ragEndpoint = "";
     private String ragApiKey = "";
 
@@ -56,13 +60,25 @@ public class JupasBusinessConfig {
     }
 
     private String llmBaseUrl;
+    private String llmApiKey = "";
     private String llmModelName;
     private List<String> llmApiKeys = new ArrayList<>();
 
     public String getLlmBaseUrl() { return llmBaseUrl; }
     public void setLlmBaseUrl(String llmBaseUrl) { this.llmBaseUrl = llmBaseUrl; }
+    public String getLlmApiKey() { return llmApiKey; }
+    public void setLlmApiKey(String llmApiKey) { this.llmApiKey = llmApiKey; }
     public String getLlmModelName() { return llmModelName; }
     public void setLlmModelName(String llmModelName) { this.llmModelName = llmModelName; }
     public List<String> getLlmApiKeys() { return llmApiKeys; }
     public void setLlmApiKeys(List<String> llmApiKeys) { this.llmApiKeys = llmApiKeys; }
+
+    public String getRateLimitStore() { return rateLimitStore; }
+    public void setRateLimitStore(String rateLimitStore) { this.rateLimitStore = rateLimitStore; }
+    public int getSessionTtlHours() { return sessionTtlHours; }
+    public void setSessionTtlHours(int sessionTtlHours) { this.sessionTtlHours = sessionTtlHours; }
+    public List<String> getAllowedOrigins() { return allowedOrigins; }
+    public void setAllowedOrigins(List<String> allowedOrigins) { this.allowedOrigins = allowedOrigins; }
+    public List<String> getTrustedProxies() { return trustedProxies; }
+    public void setTrustedProxies(List<String> trustedProxies) { this.trustedProxies = trustedProxies; }
 }

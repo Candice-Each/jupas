@@ -14,7 +14,7 @@ import openpyxl
 from openai import OpenAI
 from tqdm import tqdm
 
-from config import AGNES_API_KEY, AGNES_BASE_URL, AGNES_MODEL, CALCULATION_METHODS, DATA_DIR
+from config import LLM_API_KEY, LLM_BASE_URL, LLM_MODEL_NAME, CALCULATION_METHODS, DATA_DIR
 
 METHODS_TEXT = "\n".join(f"  {k}: {v}" for k, v in CALCULATION_METHODS.items())
 
@@ -93,7 +93,7 @@ def build_prompt(rec: dict, few_shot: str) -> str:
 def call_llm(client: OpenAI, rec: dict, few_shot: str) -> dict:
     prompt = build_prompt(rec, few_shot)
     resp = client.chat.completions.create(
-        model=AGNES_MODEL,
+        model=LLM_MODEL_NAME,
         temperature=0.1,
         response_format={"type": "json_object"},
         messages=[
@@ -113,8 +113,8 @@ def main():
     parser.add_argument("--workers", type=int, default=6, help="LLM 並發數（預設 6）")
     args = parser.parse_args()
 
-    if not AGNES_API_KEY:
-        raise RuntimeError("請先在 .env 或環境變數設定 AGNES_API_KEY")
+    if not LLM_API_KEY:
+        raise RuntimeError("請先在 .env 或環境變數設定 LLM_API_KEY")
 
     raw_path = DATA_DIR / "raw_programmes.jsonl"
     if not raw_path.exists():
@@ -136,7 +136,7 @@ def main():
     if not records:
         return
 
-    client = OpenAI(api_key=AGNES_API_KEY, base_url=AGNES_BASE_URL)
+    client = OpenAI(api_key=LLM_API_KEY, base_url=LLM_BASE_URL)
     with ThreadPoolExecutor(max_workers=args.workers) as pool, out_path.open("a", encoding="utf-8") as fout:
         futs = {pool.submit(call_llm, client, r, few_shot): r["jupasCode"] for r in records}
         for fut in tqdm(as_completed(futs), total=len(futs), desc="LLM 批量結構化"):

@@ -11,9 +11,9 @@ cd D:\GitHub\jupas\scripts\crawler
 # 2. 安裝依賴
 pip install -r requirements.txt
 
-# 3. 複製環境變數並填入你的 AGNES_API_KEY
+# 3. 複製環境變數並填入你的 LLM_API_KEY
 copy .env.example .env
-# 編輯 .env 填入 AGNES_API_KEY=sk-...
+# 編輯 .env 填入 LLM_API_KEY=sk-...
 
 # 4. （可選）將各大學官方 Admission Scores PDF 放入 data\pdfs\ 目錄
 

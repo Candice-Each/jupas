@@ -152,7 +152,49 @@ CREATE TABLE IF NOT EXISTS api_clients (
   id INT PRIMARY KEY AUTO_INCREMENT,
   client_name VARCHAR(128) NOT NULL,
   api_key VARCHAR(128) NOT NULL UNIQUE,
+  role ENUM('CLIENT', 'ADMIN') NOT NULL DEFAULT 'CLIENT',
   rate_limit_per_min INT DEFAULT 60,
   is_active TINYINT(1) DEFAULT 1,
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS users (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  username VARCHAR(64) NOT NULL UNIQUE,
+  email VARCHAR(255) NOT NULL UNIQUE,
+  password_hash VARCHAR(255) NOT NULL,
+  role ENUM('USER', 'ADMIN') NOT NULL DEFAULT 'USER',
+  is_active TINYINT(1) NOT NULL DEFAULT 1,
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS user_sessions (
+  token VARCHAR(128) PRIMARY KEY,
+  user_id BIGINT NOT NULL,
+  role VARCHAR(16) NOT NULL,
+  expires_at DATETIME NOT NULL,
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_session_user (user_id),
+  INDEX idx_session_expires (expires_at)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS user_saved_profiles (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  user_id BIGINT NOT NULL,
+  profile_name VARCHAR(128) NOT NULL,
+  payload_json JSON NOT NULL,
+  is_last_used TINYINT(1) NOT NULL DEFAULT 0,
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_saved_user (user_id),
+  INDEX idx_saved_last_used (user_id, is_last_used)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS rate_limit_windows (
+  bucket_key VARCHAR(160) NOT NULL,
+  window_minute BIGINT NOT NULL,
+  hit_count INT NOT NULL DEFAULT 1,
+  updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (bucket_key, window_minute),
+  INDEX idx_rl_window (window_minute)
 ) ENGINE=InnoDB;

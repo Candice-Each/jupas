@@ -186,11 +186,16 @@ public class JupasDtos {
             String content
     ) {}
 
+    /**
+     * 单门课程 AI 追分建议 / 多轮追问请求：
+     * - 首轮生成追分建议时，history 与 question 可留空；
+     * - 多轮追问时传入 history 与非空 question。
+     */
     public record AiChatRequest(
             @NotBlank String jupasCode,
             @NotEmpty Map<String, String> grades,
             Map<String, Integer> workPriorityRanks,
             List<AiChatMessage> history,
-            @NotBlank String question
+            String question
     ) {}
 }

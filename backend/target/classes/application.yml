@@ -18,10 +18,20 @@ jupas:
     polyu-6th-bonus-weighted: true
     safe-delta-from-median: 0.0
     borderline-delta-from-lq: 1.0
-    api-key-auth-enabled: false
+    api-key-auth-enabled: ${API_KEY_AUTH_ENABLED:true}
+    rate-limit-store: ${RATE_LIMIT_STORE:memory}
+    session-ttl-hours: ${SESSION_TTL_HOURS:168}
+    allowed-origins:
+      - http://localhost:5173
+      - http://127.0.0.1:5173
+    trusted-proxies:
+      - 127.0.0.1
+      - "::1"
+      - "0:0:0:0:0:0:0:1"
     rag-endpoint: ""
     rag-api-key: ""
     llm-base-url: "${LLM_BASE_URL:https://apihub.agnes-ai.com/v1}"
+    llm-api-key: "${LLM_API_KEY:sk-6ESdrpOlA90MtHm596savZPyy0AEl9l4JYbbxEaAeY4WiYOb}"
     llm-model-name: "${LLM_MODEL_NAME:agnes-2.5-flash}"
     llm-api-keys: []
     science-subjects:

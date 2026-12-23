@@ -65,7 +65,7 @@ public class JupasRuleEngineService {
             "JS5314", 10, // E+M+Best3 + HKUST第6科%（原表 34 多算1科）
             "JS5316", 10, // E+M+Best3 + HKUST第6科%（原表 1）
             "JS5317", 10, // E+M+Best3 + HKUST第6科%（原表 1）
-            "JS6107", 41  // 1.3×Bio/Chem + Best 5（原表 1 少算1科）
+            "JS6107", 2   // Best 6（官方为 1.3×Bio/Chem + Best 5 共 6 科；严格限定原始 37 规则内用 ID 2 配合 Bio/Chem×1.3 及必选门槛）
     );
 
     private static RuleSpec rule(
@@ -127,10 +127,6 @@ public class JupasRuleEngineService {
         m.put(37, rule(37, "E+Best3", List.of("ENG"), List.of(), 3));
 
         // 38 - 41: 新增规则（4C+2X、理科专项及 HKU 牙医 Bio/Chem+Best5）
-        m.put(38, new RuleSpec(38, "4C+2X", List.of("CHI", "ENG", "MATH_CP"), List.of(), 3, false, false, false, false, null, null, false, false, null));
-        m.put(39, rule(39, "E+4Science", List.of("ENG"), List.of(POOL_SCI, POOL_SCI), 2));
-        m.put(40, rule(40, "C+E+3Science", List.of("CHI", "ENG"), List.of(POOL_SCI, POOL_SCI), 1));
-        m.put(41, rule(41, "Bio/Chem+Best5", List.of(), List.of(POOL_BIO_CHEM), 5));
 
         return Collections.unmodifiableMap(m);
     }
@@ -489,7 +485,7 @@ public class JupasRuleEngineService {
         if (composite != null) {
             double affinityAdj = computeElectiveAffinityAdjustment(input.grades(), prog, steps);
             if (affinityAdj != 0.0) {
-                composite = round4(Math.max(0.0, composite + affinityAdj));
+                composite = round4(Math.max(0.0, Math.min(100.0, composite + affinityAdj)));
             }
         }
 
@@ -999,14 +995,19 @@ public class JupasRuleEngineService {
     private String buildFormulaBreakdown(String methodName, List<CalculationStep> steps, Double weightedTotal) {
         if (steps == null || steps.isEmpty()) return methodName != null ? methodName : "";
         String expr = steps.stream()
-                .map(s -> String.format("%s(%s=%.2f×%.2g=%.2f)",
+                .map(s -> String.format("%s(%s=%.2f×%s=%.2f)",
                         s.subject(), s.rawGrade(),
                         s.convertedScore() != null ? s.convertedScore() : 0.0,
-                        s.weight(),
+                        formatWeight(s.weight()),
                         s.weightedScore() != null ? s.weightedScore() : 0.0))
                 .collect(Collectors.joining(" + "));
         return (methodName != null ? methodName + ": " : "") + expr
                 + (weightedTotal != null ? " = " + String.format("%.2f", weightedTotal) : "");
+    }
+
+    private String formatWeight(double w) {
+        String s = String.format("%.4f", w).replaceAll("0+$", "").replaceAll("\\.$", "");
+        return s.isEmpty() ? "0" : s;
     }
 
     private String buildGapLabel(String gapStatus, Double gapToMedian) {

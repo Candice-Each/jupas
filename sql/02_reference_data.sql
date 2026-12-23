@@ -39,11 +39,7 @@ INSERT INTO jupas_calculation_methods (calculation_method_id, name) VALUES
   (34, 'E+M+Best4'),
   (35, 'E+M+4S'),
   (36, 'E+M+X(S)+3S'),
-  (37, 'E+Best3'),
-  (38, '4C+2X'),
-  (39, 'E+4Science'),
-  (40, 'C+E+3Science'),
-  (41, 'Bio/Chem+Best5')
+  (37, 'E+Best3')
 ON DUPLICATE KEY UPDATE name = VALUES(name);
 
 -- DSE Grade Conversion Scales (8.5-point: HKU, CUHK, HKUST, PolyU, CityU; 7-point: HKBU, LU, EdUHK, HKMU)
@@ -71,3 +67,23 @@ INSERT INTO university_min_requirements (institution, min_requirements_json) VAL
   ('EdUHK', '{"CHI":3,"ENG":3,"MATH_CP":2,"CSD":"Attained","ELECTIVE_COUNT":2,"ELECTIVE_MIN":2}'),
   ('HKMU',  '{"CHI":3,"ENG":3,"MATH_CP":2,"CSD":"Attained","ELECTIVE_COUNT":2,"ELECTIVE_MIN":2}')
 ON DUPLICATE KEY UPDATE min_requirements_json = VALUES(min_requirements_json);
+
+
+-- Default API Clients (replace keys in production)
+INSERT INTO api_clients (client_name, api_key, role, rate_limit_per_min, is_active) VALUES
+  ('Web Frontend Default', 'rp-client-dev-key-2026', 'CLIENT', 120, 1),
+  ('Admin Console Key', 'rp-admin-dev-key-2026', 'ADMIN', 300, 1)
+ON DUPLICATE KEY UPDATE
+  role = VALUES(role),
+  rate_limit_per_min = VALUES(rate_limit_per_min),
+  is_active = VALUES(is_active);
+
+-- Default Demo Accounts (PBKDF2-HMAC-SHA256; change passwords before production launch)
+-- admin   / Admin@2026   (ADMIN)
+-- student / Student@2026 (USER)
+INSERT INTO users (username, email, password_hash, role, is_active) VALUES
+  ('admin', 'admin@rightpick.local', 'pbkdf2_sha256$100000$a1b2c3d4e5f60718293a4b5c6d7e8f90$afeb8a899b9b9ad785e25c99d9185388a2f86a689c40dd01e936e28962a6a1f0', 'ADMIN', 1),
+  ('student', 'student@rightpick.local', 'pbkdf2_sha256$100000$102132435465768798a9bacbdcedfe0f$cedbadf4faa4e6ba5542a815b681b4f739f773333234beead48d9e9fe2b1608b', 'USER', 1)
+ON DUPLICATE KEY UPDATE
+  role = VALUES(role),
+  is_active = VALUES(is_active);

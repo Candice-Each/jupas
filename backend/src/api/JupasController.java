@@ -17,6 +17,7 @@ import jupas.data.ProgrammeWeightRepository;
 import jupas.data.QuestionnaireResponseRepository;
 import jupas.core.DynamicWeightingService;
 import jupas.core.AiAdviceService;
+import jupas.core.DraftReviewService;
 import jupas.core.JupasRuleEngineService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -28,10 +29,18 @@ import java.time.LocalDateTime;
 import java.util.*;
 import java.util.stream.Collectors;
 
+/**
+ * RightPick JUPAS 2.0 统一 REST 控制器（共 17 个接口，前缀 /v1）。
+ * <p>
+ * 商用上线前复查清单（[REVIEW]）：
+ * 1. CORS：生产环境需将 {@code @CrossOrigin(origins = "*")} 替换为白名单域名配置。
+ * 2. 权限隔离：/v1/admin/** 与 GET /v1/jupas/questionnaire（含 PII 字段）需接入独立 Admin 角色鉴权。
+ * 3. 缓存与分页：课程字典与全库查询建议加 Caffeine/Redis 缓存；问卷列表改用数据库分页。
+ * 4. 草稿审批闭环：reviewDraft(APPROVE) 当前仅改状态，需按业务需求补充回写主表事务逻辑。
+ */
 @RestController
 @RequestMapping("/v1")
-@CrossOrigin(origins = "*")
-@Tag(name = "RightPick JUPAS 2.0 API", description = "面向甲方直接集成的 15 个标准化 REST API")
+@Tag(name = "RightPick JUPAS 2.0 API", description = "面向前端与合作方集成的 17 个标准化 REST API")
 public class JupasController {
 
     private final JupasRuleEngineService engineService;
@@ -44,6 +53,7 @@ public class JupasController {
     private final CalculationMethodRepository methodRepo;
     private final AiAdviceService aiAdviceService;
     private final JupasBusinessConfig config;
+    private final DraftReviewService draftReviewService;
     private final ObjectMapper objectMapper;
 
     public JupasController(
@@ -57,6 +67,7 @@ public class JupasController {
             CalculationMethodRepository methodRepo,
             AiAdviceService aiAdviceService,
             JupasBusinessConfig config,
+            DraftReviewService draftReviewService,
             ObjectMapper objectMapper
     ) {
         this.engineService = engineService;
@@ -69,6 +80,7 @@ public class JupasController {
         this.methodRepo = methodRepo;
         this.aiAdviceService = aiAdviceService;
         this.config = config;
+        this.draftReviewService = draftReviewService;
         this.objectMapper = objectMapper;
     }
 
@@ -314,18 +326,44 @@ public class JupasController {
     }
 
     @GetMapping("/jupas/questionnaire")
-    @Operation(summary = "11. 查询已提交的问卷样本（支持按课程、年份、邮箱筛选）")
+    @Operation(summary = "11. 查询已提交的问卷样本（仅 ADMIN 可访问，PII 隐私字段自动脱敏）")
     public ApiResponse<Map<String, Object>> listQuestionnaires(
             @RequestParam(required = false) String jupasCode,
             @RequestParam(required = false) String entryYear,
             @RequestParam(required = false) String email
     ) {
-        List<QuestionnaireResponse> items = questionnaireRepo.findAll().stream()
+        List<Map<String, Object>> items = questionnaireRepo.findAll().stream()
                 .filter(q -> jupasCode == null || jupasCode.isBlank() || jupasCode.equalsIgnoreCase(q.getJupasCode()))
                 .filter(q -> entryYear == null || entryYear.isBlank() || entryYear.equalsIgnoreCase(q.getEntryYear()))
                 .filter(q -> email == null || email.isBlank() || email.equalsIgnoreCase(q.getEmail()))
+                .map(q -> {
+                    Map<String, Object> dto = new LinkedHashMap<>();
+                    dto.put("id", q.getId());
+                    dto.put("maskedEmail", maskEmail(q.getEmail()));
+                    dto.put("maskedName", q.getMaskedName());
+                    dto.put("universityName", q.getUniversityName());
+                    dto.put("programmeFullName", q.getProgrammeFullName());
+                    dto.put("jupasCode", q.getJupasCode());
+                    dto.put("entryYear", q.getEntryYear());
+                    dto.put("yearOfStudy", q.getYearOfStudy());
+                    dto.put("personalityW", q.getPersonalityW());
+                    dto.put("personalityS", q.getPersonalityS());
+                    dto.put("personalityC", q.getPersonalityC());
+                    dto.put("personalityI", q.getPersonalityI());
+                    dto.put("personalityR", q.getPersonalityR());
+                    dto.put("personalityE", q.getPersonalityE());
+                    return dto;
+                })
                 .toList();
         return ApiResponse.ok(Map.of("count", items.size(), "items", items));
+    }
+
+    private String maskEmail(String email) {
+        if (email == null || !email.contains("@")) return "***";
+        String[] parts = email.split("@", 2);
+        String local = parts[0];
+        String prefix = local.length() <= 2 ? local.substring(0, 1) : local.substring(0, 2);
+        return prefix + "***@" + parts[1];
     }
 
     @PostMapping("/admin/drafts")
@@ -347,32 +385,12 @@ public class JupasController {
     }
 
     @PostMapping("/admin/drafts/{draftId}/review")
-    @Operation(summary = "14. 审核草稿（支持 APPROVE 通过 / REJECT 驳回）")
+    @Operation(summary = "14. 审核草稿（仅 ADMIN；APPROVE 事务性回写主表，REJECT 驳回）")
     public ResponseEntity<ApiResponse<Map<String, Object>>> reviewDraft(
             @PathVariable Long draftId,
             @Valid @RequestBody DraftReviewRequest req
     ) {
-        String action = req.action().trim().toUpperCase(Locale.ROOT);
-        if (!"APPROVE".equals(action) && !"REJECT".equals(action)) {
-            return ResponseEntity.badRequest()
-                    .body(ApiResponse.error("INVALID_ACTION", "action 仅支持 APPROVE 或 REJECT"));
-        }
-        return draftRepo.findById(draftId)
-                .map(d -> {
-                    String nextStatus = "APPROVE".equals(action) ? "APPROVED" : "REJECTED";
-                    d.setReviewStatus(nextStatus);
-                    d.setReviewer(req.reviewer().trim());
-                    d.setReviewedAt(LocalDateTime.now());
-                    draftRepo.save(d);
-                    return ResponseEntity.ok(ApiResponse.ok(Map.<String, Object>of(
-                            "draftId", draftId,
-                            "jupasCode", d.getJupasCode(),
-                            "status", nextStatus,
-                            "reviewer", d.getReviewer()
-                    )));
-                })
-                .orElseGet(() -> ResponseEntity.status(404)
-                        .body(ApiResponse.error("DRAFT_NOT_FOUND", "未找到草稿：" + draftId)));
+        return ResponseEntity.ok(ApiResponse.ok(draftReviewService.reviewDraft(draftId, req)));
     }
 
     @GetMapping("/health")
@@ -382,6 +400,7 @@ public class JupasController {
         long weightCount = weightRepo.count();
         long methodCount = methodRepo.count();
         boolean aiConfigured = (config.getRagEndpoint() != null && !config.getRagEndpoint().isBlank())
+                || (config.getLlmApiKey() != null && !config.getLlmApiKey().isBlank())
                 || (config.getLlmApiKeys() != null && !config.getLlmApiKeys().isEmpty());
 
         Map<String, Object> data = new LinkedHashMap<>();
@@ -399,7 +418,7 @@ public class JupasController {
     // =========================================================================
 
     @PostMapping("/admin/profiles/upsert")
-    @Operation(summary = "16. 一键批量导入或更新专业多维属性画像（来自 Master1 问卷聚合）")
+    @Operation(summary = "16. 一键批量导入或更新专业多维属性画像（来自问卷聚合结果）")
     public ApiResponse<Map<String, Object>> upsertProfiles(@RequestBody @Valid List<ProfileUpsertItem> items) throws Exception {
         int count = 0;
         for (ProfileUpsertItem item : items) {

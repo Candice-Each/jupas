@@ -149,6 +149,7 @@ public class DynamicWeightingService {
         if (profile.prioritizeProfessionalProgrammes() && isProfessional && !Boolean.FALSE.equals(eligible)) {
             baseComposite += 15.0;
         }
+        baseComposite = Math.max(0.0, Math.min(100.0, baseComposite));
         return Math.round(baseComposite * 100.0) / 100.0;
     }
 }
