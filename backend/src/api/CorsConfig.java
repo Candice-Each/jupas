@@ -6,8 +6,7 @@ import org.springframework.web.servlet.config.annotation.CorsRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
 /**
- * 生产级 CORS 白名单配置：
- * 取代控制器上的 @CrossOrigin(origins = "*")，仅放行 application.yml 中 jupas.business.allowed-origins 列出的域名。
+ * CORS 白名单配置：仅放行 application.yml 中 jupas.business.allowed-origins 列出的来源域名。
  */
 @Configuration
 public class CorsConfig implements WebMvcConfigurer {

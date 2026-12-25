@@ -13,7 +13,7 @@ for d in (DATA_DIR, PDF_DIR, OUTPUT_DIR):
     d.mkdir(parents=True, exist_ok=True)
 
 LLM_BASE_URL = os.getenv("LLM_BASE_URL", "https://apihub.agnes-ai.com/v1")
-LLM_API_KEY = os.getenv("LLM_API_KEY", "sk-6ESdrpOlA90MtHm596savZPyy0AEl9l4JYbbxEaAeY4WiYOb")
+LLM_API_KEY = os.getenv("LLM_API_KEY", "sk-6ESdrpOlA90MtHm596savZPyy0AEl9l4JYbbxEaAeY4WiY")
 LLM_MODEL_NAME = os.getenv("LLM_MODEL_NAME", "agnes-2.5-flash")
 
 RIGHTPICK_API_BASE = os.getenv("RIGHTPICK_API_BASE", "http://localhost:8080/v1")

@@ -117,7 +117,7 @@ def export_excel(rows: List[dict], path: Path, include_issues: bool = False):
 
 def export_sql(rows: List[dict], path: Path):
     lines = [
-        "-- RightPick JUPAS 2.0 自動補全缺失課程 SQL（僅 INSERT IGNORE，絕不修改既有 182 門課）",
+        "-- RightPick JUPAS 缺失课程补全 SQL（仅 INSERT IGNORE，不覆盖已有课程）",
         "SET NAMES utf8mb4;",
         "",
     ]

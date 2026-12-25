@@ -1,5 +1,6 @@
 jupas\api\AuthController$LoginRequest.class
 jupas\api\GlobalExceptionHandler.class
+jupas\api\AdminProgrammeController$ProgrammeUpsertRequest.class
 jupas\api\JupasDtos$AiChatRequest.class
 jupas\api\JupasDtos$AiChatMessage.class
 jupas\data\ProgrammeDraft.class
@@ -28,6 +29,7 @@ jupas\core\JupasRuleEngineService$RuleSpec.class
 jupas\core\RateLimiterService.class
 jupas\api\JupasDtos$DynamicWeightProfile.class
 jupas\api\JupasDtos$SimulateRequest.class
+jupas\api\AdminProgrammeController.class
 jupas\core\JupasRuleEngineService$CalcResult.class
 jupas\api\JupasDtos$EligibleFilterRequest.class
 jupas\api\ApiKeyFilter.class

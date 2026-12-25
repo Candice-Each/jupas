@@ -59,6 +59,9 @@ export const jupasApi = {
 }
 
 export const adminApi = {
+  listAdminProgrammes: (params) => api.get('/admin/programmes', { params }).then(unwrap),
+  upsertAdminProgramme: (jupasCode, payload) => api.put(`/admin/programmes/${encodeURIComponent(jupasCode)}`, payload).then(unwrap),
+  bulkUpsertAdminProgrammes: (items) => api.post('/admin/programmes/bulk-upsert', items, { timeout: 60000 }).then(unwrap),
   listDrafts: (status = 'DRAFT') => api.get('/admin/drafts', { params: { status } }).then(unwrap),
   createDraft: (payload) => api.post('/admin/drafts', payload).then(unwrap),
   reviewDraft: (draftId, payload) => api.post(`/admin/drafts/${draftId}/review`, payload).then(unwrap),

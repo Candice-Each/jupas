@@ -8,9 +8,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
 /**
- * 启动期安全与用户表结构自检：
- * 自动补建 users / user_sessions / user_saved_profiles / rate_limit_windows 表
- * 及 api_clients.role 字段，避免旧库未手动重跑 01_schema.sql 时登录接口报 500。
+ * 启动期表结构自检：确保 users、user_sessions、user_saved_profiles、
+ * rate_limit_windows、jupas_programmes_draft 表及 api_clients.role 字段存在。
  */
 @Component
 public class AuthSchemaInitializer implements ApplicationRunner {

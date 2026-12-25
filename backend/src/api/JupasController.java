@@ -30,17 +30,12 @@ import java.util.*;
 import java.util.stream.Collectors;
 
 /**
- * RightPick JUPAS 2.0 统一 REST 控制器（共 17 个接口，前缀 /v1）。
- * <p>
- * 商用上线前复查清单（[REVIEW]）：
- * 1. CORS：生产环境需将 {@code @CrossOrigin(origins = "*")} 替换为白名单域名配置。
- * 2. 权限隔离：/v1/admin/** 与 GET /v1/jupas/questionnaire（含 PII 字段）需接入独立 Admin 角色鉴权。
- * 3. 缓存与分页：课程字典与全库查询建议加 Caffeine/Redis 缓存；问卷列表改用数据库分页。
- * 4. 草稿审批闭环：reviewDraft(APPROVE) 当前仅改状态，需按业务需求补充回写主表事务逻辑。
+ * RightPick JUPAS 核心业务与后台管理 REST 控制器（前缀 /v1）。
+ * 提供元数据查询、课程检索、落差分析、动态模拟、Top 20 推荐、合资格清单、AI 顾问、问卷及草稿审批接口。
  */
 @RestController
 @RequestMapping("/v1")
-@Tag(name = "RightPick JUPAS 2.0 API", description = "面向前端与合作方集成的 17 个标准化 REST API")
+@Tag(name = "RightPick JUPAS API", description = "JUPAS 算分、推荐、落差分析与数据管理 REST API（v1）")
 public class JupasController {
 
     private final JupasRuleEngineService engineService;

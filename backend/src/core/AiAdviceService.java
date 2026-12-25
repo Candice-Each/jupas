@@ -80,7 +80,7 @@ public class AiAdviceService {
         // 2. 走 OpenAI 兼容 LLM（LLM API Hub，多 Key 容错）
         List<String> effectiveKeys = resolveLlmKeys();
         if (config.getLlmBaseUrl() == null || config.getLlmBaseUrl().isBlank() || effectiveKeys.isEmpty()) {
-            return "尚未配置 LLM_API_KEY。";
+            return "尚未配置 LLM_API_KEY（格式 sk-xxxxxxxx）。";
         }
         return callOpenAiCompatibleLlm(systemPrompt, history, question);
     }

@@ -13,6 +13,7 @@ D:\GitHub\jupas\backend\src\api\AuthController.java
 D:\GitHub\jupas\backend\src\data\QuestionnaireResponseRepository.java
 D:\GitHub\jupas\backend\src\core\AuthSchemaInitializer.java
 D:\GitHub\jupas\backend\src\api\GlobalExceptionHandler.java
+D:\GitHub\jupas\backend\src\api\AdminProgrammeController.java
 D:\GitHub\jupas\backend\src\data\CalculationMethodRepository.java
 D:\GitHub\jupas\backend\src\data\Programme.java
 D:\GitHub\jupas\backend\src\data\ProgrammeDraftRepository.java

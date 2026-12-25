@@ -31,7 +31,7 @@ jupas:
     rag-endpoint: ""
     rag-api-key: ""
     llm-base-url: "${LLM_BASE_URL:https://apihub.agnes-ai.com/v1}"
-    llm-api-key: "${LLM_API_KEY:sk-6ESdrpOlA90MtHm596savZPyy0AEl9l4JYbbxEaAeY4WiYOb}"
+    llm-api-key: "${LLM_API_KEY:sk-6ESdrpOlA90MtHm596savZPyy0AEl9l4JYbbxEaAeY4WiY}"
     llm-model-name: "${LLM_MODEL_NAME:agnes-2.5-flash}"
     llm-api-keys: []
     science-subjects:

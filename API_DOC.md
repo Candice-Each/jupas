@@ -1,28 +1,54 @@
-# RightPick JUPAS 2.0 REST API 规范（v2）
+## 核心算分与推荐接口
 
-- **Base URL**: `http://<host>:8080/v1`
-- **Swagger UI**: `http://<host>:8080/swagger-ui.html`
-- **鉴权**: 请求头携带 `X-API-Key: <your-key>`（`/v1/health` 免鉴权）
-- **统一返回**: `{ "code": "OK", "message": "success", "data": ..., "disclaimer": "..." }`
-
-## 核心四大业务功能接口
-
-| 功能模块 | 接口 | 核心能力 |
+| 功能模块 | 方法与路径 | 说明 |
 | :--- | :--- | :--- |
-| **功能 A：20 大意向落差分析** | `POST /v1/jupas/gap-analysis` | 上限 20 门意向课程；返回 `gapStatus`、`gapLabel`（已达标/边缘/欠X分/未符合要求）、`formulaBreakdown` 与可选 AI 追分建议 |
-| **功能 B：±1 分动态模拟器** | `POST /v1/jupas/simulate` | 核心科及选修科 ±1 分毫秒级全库重算；返回 `newlyEligibleCount`、`newlyEligibleCodes`、`upgradedToSafeCount`、`rippleSummary` 连锁反应摘要及 `diffs` |
-| **功能 C：Top 20 推荐与计分透视** | `POST /v1/jupas/top20?sortMode=best_fit` | 结合 6 型人格（`personalityScores`）+ 问卷多维属性接近度（`expectedAttributes`）+ 11 维动态佔重（`workPriorityRanks`）+ DSE 成绩；输出 `steps` 权重明细与 `formulaBreakdown` 逐步算式 |
-| **功能 D：全合资格学科目录** | `POST /v1/jupas/eligible` | 全库横向扫描（兼容 450+ 课程），过滤不合资格及严重低于收分线课程（`hideFarBelow`/`minScoreRatio`），支持按 `institution`、`disciplineType`、`categoryId` 筛选及按 `personality`/`attribute`/`best_fit`/`selectivity` 排序 |
-| **AI 追分建议与多轮追问** | `POST /v1/jupas/ai-chat` | 独立慢接口，基于确定性算分结果生成单科追分建议与多轮问答 |
+| **健康检查** | `GET /v1/health` | 返回数据库连通性、课程/权重总数与 AI 配置状态 |
+| **基础元数据** | `GET /v1/jupas/meta` | 返回科目列表、院校列表、37 种计分法字典与 11 维偏好配置 |
+| **课程列表检索** | `GET /v1/jupas/programmes` | 支持按院校、关键词、计分法分页检索课程 |
+| **单课详情** | `GET /v1/jupas/programmes/{jupasCode}` | 返回课程收生数据、最低门槛与各科加权明细 |
+| **20 大意向落差分析** | `POST /v1/jupas/gap-analysis` | 上限 20 门意向课程；返回 `gapStatus`、`gapLabel`、`formulaBreakdown` 及可选 AI 建议 |
+| **±1 分动态模拟** | `POST /v1/jupas/simulate` | 对比微调前后全库重算结果，返回新增合资格数量、跃升稳阵数量与连锁反应摘要 |
+| **11 维动态佔重预览** | `POST /v1/jupas/weights-preview` | 根据工作/升学优先级排序实时计算 11 维权重分配 |
+| **Top 20 推荐与算式透视** | `POST /v1/jupas/top20` | 结合 6 型人格、专业属性画像、11 维动态佔重与 DSE 成绩输出 Top 20 及逐步算式（支持 `sortMode`：`best_fit` / `personality` / `attribute` / `selectivity`） |
+| **全合资格学科目录** | `POST /v1/jupas/eligible` | 全库横向扫描并过滤不合资格或严重低于收分线的课程，支持按院校、学科范畴与排序方式筛选 |
+| **AI 追分建议与多轮对话** | `POST /v1/jupas/ai-chat` | 基于确定性算分结果生成单科追分建议与多轮问答 |
+| **问卷提交** | `POST /v1/jupas/questionnaire`（别名 `/v1/jupas/submit`） | 提交用户问卷并入库 |
 
-## 易维护后台与数据接口（Admin-Friendly）
+## 用户认证与多组合保存接口
 
-| 接口 | 说明 |
+| 方法与路径 | 权限 | 说明 |
+| :--- | :--- | :--- |
+| `POST /v1/auth/register` | 公开 | 注册普通账号（`USER`），返回会话令牌与用户信息 |
+| `POST /v1/auth/login` | 公开 | 支持用户名或邮箱登录，返回 `Bearer Token` 与用户角色 |
+| `POST /v1/auth/logout` | `USER` / `ADMIN` | 注销当前会话令牌 |
+| `GET /v1/auth/me` | `USER` / `ADMIN` | 获取当前登录用户基础信息 |
+| `GET /v1/user/profiles` | `USER` / `ADMIN` | 获取当前用户全部已保存的成绩/偏好组合（按最近使用倒序） |
+| `POST /v1/user/profiles` | `USER` / `ADMIN` | 保存或更新命名组合，并设为默认最近使用组合 |
+| `POST /v1/user/profiles/{id}/activate` | `USER` / `ADMIN` | 切换指定组合为当前默认组合 |
+| `DELETE /v1/user/profiles/{id}` | `USER` / `ADMIN` | 删除指定保存组合 |
+
+## 管理员后台接口（`ADMIN`）
+
+| 方法与路径 | 说明 |
 | :--- | :--- |
-| `GET /v1/jupas/meta` | 获取科目、院校、计分法字典（前端零硬编码） |
-| `GET /v1/jupas/programmes` / `/{jupasCode}` | 分页检索与单课权重详情 |
-| `POST /v1/jupas/weights-preview` | 11 维动态佔重规则实时预览 |
-| `POST /v1/jupas/questionnaire` / `GET` | 问卷提交入库与查询 |
-| `POST /v1/admin/profiles/upsert` / `GET /{jupasCode}` | **一键批量导入/更新**由 Master1 问卷聚合的专业属性画像 JSON |
-| `POST/GET /v1/admin/drafts` & `POST /{draftId}/review` | LLM 抓取的年度 JUPAS 变更草稿审核流（`APPROVE`/`REJECT`） |
-| `GET /v1/health` | 数据库连通性、课程/权重数与 AI 配置健康检查 |
+| `GET /v1/admin/programmes` | 查询结构化课程配置（最低要求、计分公式 `1..37` 与科目比重），支持关键词与院校筛选 |
+| `PUT /v1/admin/programmes/{jupasCode}` | 保存或更新单门课程的收生要求、计分公式与科目比重（事务性同步 `jupas_programmes` 与 `jupas_weights`） |
+| `POST /v1/admin/programmes/bulk-upsert` | 批量导入或更新课程配置（供前端 CSV/JSON 一键导入调用） |
+| `POST /v1/admin/drafts` | 提报年度 JUPAS 变更草稿 |
+| `GET /v1/admin/drafts` | 按状态（`DRAFT` / `APPROVED` / `REJECTED`）查询变更草稿 |
+| `POST /v1/admin/drafts/{draftId}/review` | 审批草稿；`APPROVE` 时事务性回写 `jupas_programmes` 及可选的 `jupas_weights` |
+| `POST /v1/admin/profiles/upsert` | 批量导入或更新专业属性画像 JSON |
+| `GET /v1/admin/profiles/{jupasCode}` | 查询单门课程的专业属性画像 |
+| `GET /v1/jupas/questionnaire` | 查询脱敏后的问卷记录 |
+
+## 四、常见错误码
+
+| HTTP 状态码 | `code` | 含义 |
+| :--- | :--- | :--- |
+| `400` | `INVALID_PARAMETER` / `BAD_REQUEST` | 请求参数校验失败或业务参数不合法 |
+| `401` | `UNAUTHORIZED` | 缺少有效 `Bearer Token` 或 `X-API-Key`，或令牌已过期 |
+| `403` | `FORBIDDEN` | 当前账号或密钥无权访问目标接口 |
+| `404` | `NOT_FOUND` | 指定的课程、草稿或组合不存在 |
+| `409` | `CONFLICT` | 状态冲突（如草稿已审批、用户名或邮箱已存在） |
+| `429` | `RATE_LIMIT_EXCEEDED` | 触发接口分钟级限流 |
+| `500` | `INTERNAL_ERROR` | 服务端内部异常 |

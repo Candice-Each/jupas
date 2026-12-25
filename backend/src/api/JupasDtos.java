@@ -90,6 +90,7 @@ public class JupasDtos {
             String jupasCode,
             String institution,
             String nameZh,
+            String nameEn,
             Integer categoryId,
             String disciplineType,
             String calculationMethodName,

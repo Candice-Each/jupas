@@ -16,7 +16,7 @@ import java.util.*;
 import java.util.stream.Collectors;
 
 /**
- * RightPick JUPAS 2.0 确定性计分规则引擎（完整覆盖 jupas_calculation_methods_2026 全部 37 种规则）
+ * RightPick JUPAS 确定性计分规则引擎（覆盖 jupas_calculation_methods 全部 37 种规则）
  *
  * 所有尚未确认的参数（如 12 校换算表、先加权/先挑科、HKUST 第 6 科%、指定科 X(S) 映射表等）
  * 均从配置或数据库读取；缺失时明确返回提示而不编造分数。
@@ -126,7 +126,6 @@ public class JupasRuleEngineService {
         m.put(36, rule(36, "E+M+X(S)+3S", List.of("ENG", "MATH_CP"), List.of(POOL_DESIGNATED), 3));
         m.put(37, rule(37, "E+Best3", List.of("ENG"), List.of(), 3));
 
-        // 38 - 41: 新增规则（4C+2X、理科专项及 HKU 牙医 Bio/Chem+Best5）
 
         return Collections.unmodifiableMap(m);
     }
@@ -504,6 +503,7 @@ public class JupasRuleEngineService {
                 prog.getJupasCode(),
                 prog.getInstitution(),
                 prog.getNameZh(),
+                prog.getNameEn(),
                 prog.getCategoryId(),
                 prog.getDisciplineType(),
                 methodName,
@@ -528,7 +528,7 @@ public class JupasRuleEngineService {
         if (Boolean.TRUE.equals(input.includeAiAdvice())) {
             String advice = aiAdviceService.generateAdvice(baseEval);
             return new ProgrammeEvalDto(
-                    baseEval.jupasCode(), baseEval.institution(), baseEval.nameZh(), baseEval.categoryId(),
+                    baseEval.jupasCode(), baseEval.institution(), baseEval.nameZh(), baseEval.nameEn(), baseEval.categoryId(),
                     baseEval.disciplineType(), baseEval.calculationMethodName(), baseEval.eligible(), baseEval.notes(),
                     baseEval.weightedTotal(), baseEval.steps(), baseEval.formulaBreakdown(),
                     baseEval.median(), baseEval.lowerQuartile(), baseEval.gapToMedian(),
@@ -1108,8 +1108,8 @@ public class JupasRuleEngineService {
     private static final java.util.regex.Pattern IF_MATH_PATTERN = java.util.regex.Pattern.compile("if\\s+MATH_CP=([0-9\\s]+(?:or\\s+[0-9\\s]+)*)");
 
     /**
-     * 基于 weight.xlsx 新增的 9 列结构化门槛字段（min_CHI/ENG/MATH_CP/M1_M2/CAT_B/CAT_C 与 elective_1/2/3）
-     * 实时校验单门课程的最低入学及特定选修科要求（无需修改 program 表）。
+     * 基于结构化门槛字段（min_CHI/ENG/MATH_CP/M1_M2/CAT_B/CAT_C 与 elective_1/2/3）
+     * 校验单门课程的最低入学与特定选修科要求。
      */
     private boolean checkWeightMinRequirements(ProgrammeWeight w, Map<String, String> grades, List<String> notes) {
         if (w == null || grades == null) return true;

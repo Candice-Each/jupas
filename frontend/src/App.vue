@@ -4,36 +4,44 @@
     <nav class="top-navbar">
       <div class="nav-left">
         <button :class="['nav-tab', { active: activeTab === 'top20' }]" @click="activeTab = 'top20'">
-          推荐方案
+          {{ t('navTop20') }}
         </button>
         <button :class="['nav-tab', { active: activeTab === 'gap' }]" @click="activeTab = 'gap'">
-          落差分析
+          {{ t('navGap') }}
         </button>
         <button :class="['nav-tab', { active: activeTab === 'eligible' }]" @click="activeTab = 'eligible'">
-          合资格清单 ({{ filteredEligibleItems.length }})
+          {{ t('navEligible') }} ({{ filteredEligibleItems.length }})
         </button>
         <button
           v-if="currentUser && currentUser.role === 'ADMIN'"
           :class="['nav-tab admin-tab-btn', { active: activeTab === 'admin' }]"
           @click="openAdminTab"
         >
-          管理员后台
+          {{ t('navAdmin') }}
         </button>
       </div>
       <div class="nav-right">
+        <div class="lang-switch" role="group" aria-label="Language Switcher">
+          <button
+            v-for="opt in LANG_OPTIONS"
+            :key="opt.code"
+            :class="['lang-btn', { active: lang === opt.code }]"
+            @click="setLang(opt.code)"
+          >{{ opt.label }}</button>
+        </div>
         <button class="btn sm" @click="showInputDrawer = true">
-          成绩与偏好 ({{ subjectList.length }}科)
+          {{ t('gradesAndPrefs') }} ({{ subjectList.length }}{{ t('subjectsUnit') }})
         </button>
         <button class="btn sm" @click="showProfilesDrawer = true">
-          保存组合 ({{ savedProfiles.length }})
+          {{ t('savedCombos') }} ({{ savedProfiles.length }})
         </button>
-        <span class="status-dot" :class="{ busy: loading }" :title="loading ? '计算中' : '就绪'"></span>
+        <span class="status-dot" :class="{ busy: loading }" :title="loading ? t('calculating') : t('ready')"></span>
         <div v-if="currentUser" class="user-bar">
           <span class="user-badge">{{ currentUser.username }}</span>
-          <button class="btn sm" @click="handleLogout">退出</button>
+          <button class="btn sm" @click="handleLogout">{{ t('logoutBtn') }}</button>
         </div>
         <button v-else class="btn sm primary-outline" @click="openAuthModal('login')">
-          登录 / 注册
+          {{ t('loginBtn') }}
         </button>
       </div>
     </nav>
@@ -45,25 +53,25 @@
 
     <!-- 紧凑条件摘要条（点击胶囊或按钮滑出右侧推拉框编辑） -->
     <section class="context-strip">
-      <div class="context-pills" @click="showInputDrawer = true" title="点击打开成绩与偏好推拉框">
+      <div class="context-pills" @click="showInputDrawer = true" :title="t('clickOpenInputTip')">
         <span v-if="activeSavedProfileName" class="ctx-profile-tag">{{ activeSavedProfileName }}</span>
         <span v-for="subj in subjectList" :key="subj" class="ctx-pill">
           {{ subj }} <strong>{{ grades[subj] }}</strong>
         </span>
-        <span v-if="!subjectList.length" class="muted-text">尚未选择科目，点击此处添加...</span>
-        <span v-if="usePersonality" class="ctx-meta-tag">六型人格已启用</span>
+        <span v-if="!subjectList.length" class="muted-text">{{ t('noSubjectsTip') }}</span>
+        <span v-if="usePersonality" class="ctx-meta-tag">{{ t('personalityOn') }}</span>
       </div>
       <div class="context-actions">
-        <button class="btn sm" @click="showInputDrawer = true">调整条件</button>
+        <button class="btn sm" @click="showInputDrawer = true">{{ t('editCond') }}</button>
         <button class="btn sm orange" @click="runAll" :disabled="loading || !subjectList.length">
-          {{ loading ? '计算中...' : '重新计算' }}
+          {{ loading ? t('calculating') : t('recalc') }}
         </button>
       </div>
     </section>
 
     <div v-if="simSummary" class="info-banner ripple-banner">
       <span>
-        <strong>改分连锁反应：</strong>{{ simSummary.headline }}
+        <strong>{{ t('rippleTitle') }}</strong>{{ simSummary.headline }}
         <span v-if="simSummary.statusChanges?.length">；{{ simSummary.statusChanges.join('；') }}</span>
       </span>
       <button class="btn-close-dark" @click="simSummary = null">×</button>
@@ -73,12 +81,12 @@
     <div v-if="showInputDrawer" class="drawer-mask" @click.self="showInputDrawer = false">
       <aside class="drawer-panel">
         <div class="drawer-head">
-          <h3>DSE 成绩与偏好设置</h3>
+          <h3>{{ t('drawerInputTitle') }}</h3>
           <button class="btn-close dark" @click="showInputDrawer = false">×</button>
         </div>
         <div class="drawer-body">
           <div class="drawer-section">
-            <div class="drawer-section-title">快捷科目组合</div>
+            <div class="drawer-section-title">{{ t('quickPresets') }}</div>
             <div class="preset-bar">
               <button
                 v-for="p in subjectPresets"
@@ -86,18 +94,18 @@
                 :class="['preset-pill', { active: activePresetId === p.id }]"
                 :disabled="loading"
                 @click="applyPreset(p)"
-              >{{ p.name }}</button>
+              >{{ presetLabel(p) }}</button>
             </div>
           </div>
 
           <div class="drawer-section">
             <div class="drawer-section-head">
-              <span class="drawer-section-title">DSE 科目与等级</span>
-              <button class="btn sm" @click="clearSubjects" :disabled="loading || !subjectList.length">清空</button>
+              <span class="drawer-section-title">{{ t('subjectsAndGrades') }}</span>
+              <button class="btn sm" @click="clearSubjects" :disabled="loading || !subjectList.length">{{ t('clear') }}</button>
             </div>
             <div class="add-subject-bar">
               <select v-model="newSubject" class="text-input">
-                <option value="" disabled>选择要添加的 DSE 科目...</option>
+                <option value="" disabled>{{ t('selectSubjectPlaceholder') }}</option>
                 <option v-for="opt in availableSubjects" :key="opt.code" :value="opt.code">
                   {{ opt.label }} ({{ opt.code }})
                 </option>
@@ -105,13 +113,13 @@
               <select v-model="newGrade" class="text-input grade-select">
                 <option v-for="g in gradeOptions" :key="g" :value="g">{{ g }}</option>
               </select>
-              <button class="btn sm blue" @click="addSubject" :disabled="!newSubject">添加</button>
+              <button class="btn sm blue" @click="addSubject" :disabled="!newSubject">{{ t('add') }}</button>
             </div>
             <div v-if="subjectList.length" class="grades-grid drawer-grades">
               <div v-for="subj in subjectList" :key="subj" class="grade-chip">
                 <div class="chip-top">
                   <span class="subj-name">{{ subjectLabel(subj) }}</span>
-                  <button class="chip-del" title="移除该科目" @click="removeSubject(subj)">×</button>
+                  <button class="chip-del" :title="t('removeSubjectTip')" @click="removeSubject(subj)">×</button>
                 </div>
                 <select
                   class="grade-inline-select full"
@@ -126,7 +134,7 @@
           </div>
 
           <div class="drawer-section">
-            <div class="drawer-section-title">工作元素排位前 3</div>
+            <div class="drawer-section-title">{{ t('workPrioritiesTitle') }}</div>
             <div class="priority-bar">
               <label
                 v-for="item in priorityOptions"
@@ -141,7 +149,7 @@
                   :disabled="!selectedTopPriorities.includes(item) && selectedTopPriorities.length >= 3"
                   @change="onPriorityChange"
                 />
-                <span>{{ item }}</span>
+                <span>{{ priorityLabel(item) }}</span>
               </label>
             </div>
           </div>
@@ -150,7 +158,7 @@
             <div class="personality-head">
               <label class="personality-toggle">
                 <input type="checkbox" v-model="usePersonality" @change="runAll" />
-                <span>启用六型人格匹配（W / S / C / I / R / E）</span>
+                <span>{{ t('enablePersonality') }}</span>
               </label>
               <div class="personality-presets" v-if="usePersonality">
                 <button
@@ -165,7 +173,7 @@
             <div v-if="usePersonality" class="personality-grid">
               <div v-for="t in personalityTraits" :key="t.code" class="trait-item">
                 <div class="trait-label">
-                  <span>{{ t.code }} · {{ t.label }}</span>
+                  <span>{{ traitLabel(t.code) }}</span>
                   <strong class="score-num">{{ personalityScores[t.code] }}</strong>
                 </div>
                 <input
@@ -181,9 +189,9 @@
           </div>
         </div>
         <div class="drawer-foot">
-          <button class="btn" @click="showInputDrawer = false">关闭</button>
+          <button class="btn" @click="showInputDrawer = false">{{ t('close') }}</button>
           <button class="btn orange" :disabled="loading || !subjectList.length" @click="runAll(); showInputDrawer = false">
-            应用并重新计算
+            {{ t('applyAndRecalc') }}
           </button>
         </div>
       </aside>
@@ -194,24 +202,24 @@
       <aside class="drawer-panel">
         <div class="drawer-head">
           <div>
-            <h3>我的保存组合</h3>
-            <span class="modal-sub">{{ currentUser ? '已登录 · 云端同步' : '未登录 · 本地缓存' }}（下次打开自动载入默认组合）</span>
+            <h3>{{ t('drawerProfilesTitle') }}</h3>
+            <span class="modal-sub">{{ currentUser ? t('cloudSync') : t('localCache') }} · {{ t('autoLoadHint') }}</span>
           </div>
           <button class="btn-close dark" @click="showProfilesDrawer = false">×</button>
         </div>
         <div class="drawer-body">
           <div class="drawer-section">
-            <div class="drawer-section-title">保存当前输入</div>
+            <div class="drawer-section-title">{{ t('saveCurrentInput') }}</div>
             <input
               v-model="saveProfileName"
               class="text-input full-input"
-              placeholder="输入组合名称，如：稳阵商科方案"
+              :placeholder="t('profileNamePlaceholder')"
               maxlength="40"
               @keyup.enter="handleSaveProfile(false)"
             />
             <div class="row-gap" style="margin-top: 8px;">
               <button class="btn sm orange" :disabled="savingProfile || !subjectList.length" @click="handleSaveProfile(false)">
-                保存为新组合
+                {{ t('saveAsNew') }}
               </button>
               <button
                 v-if="activeSavedProfileId"
@@ -219,13 +227,13 @@
                 :disabled="savingProfile || !subjectList.length"
                 @click="handleSaveProfile(true)"
               >
-                覆盖更新当前组合
+                {{ t('overwriteCurrent') }}
               </button>
             </div>
           </div>
 
           <div class="drawer-section">
-            <div class="drawer-section-title">已保存列表（{{ savedProfiles.length }}）</div>
+            <div class="drawer-section-title">{{ t('savedListTitle') }} ({{ savedProfiles.length }})</div>
             <div v-if="savedProfiles.length" class="drawer-profile-list">
               <div
                 v-for="sp in savedProfiles"
@@ -234,26 +242,26 @@
               >
                 <div class="dp-top">
                   <div>
-                    <span v-if="sp.isLastUsed" class="default-tag">默认</span>
+                    <span v-if="sp.isLastUsed" class="default-tag">{{ t('defaultTag') }}</span>
                     <strong>{{ sp.profileName }}</strong>
                   </div>
-                  <span class="saved-meta">{{ Object.keys(sp.payload?.grades || {}).length }} 科</span>
+                  <span class="saved-meta">{{ Object.keys(sp.payload?.grades || {}).length }} {{ t('subjectsUnit') }}</span>
                 </div>
                 <div class="dp-preview">
                   <span v-for="(g, k) in (sp.payload?.grades || {})" :key="k" class="dp-subj">{{ k }}:{{ g }}</span>
                 </div>
                 <div class="dp-actions">
-                  <button class="btn sm orange" @click="applySavedProfile(sp); showProfilesDrawer = false">套用</button>
-                  <button class="btn sm" @click="openProfileDetail(sp)">查看详情</button>
-                  <button class="btn sm danger-outline" @click="handleDeleteProfile(sp)">删除</button>
+                  <button class="btn sm orange" @click="applySavedProfile(sp); showProfilesDrawer = false">{{ t('apply') }}</button>
+                  <button class="btn sm" @click="openProfileDetail(sp)">{{ t('viewDetail') }}</button>
+                  <button class="btn sm danger-outline" @click="handleDeleteProfile(sp)">{{ t('delete') }}</button>
                 </div>
               </div>
             </div>
-            <p v-else class="saved-empty">暂无已保存组合。输入名称并点击「保存为新组合」即可缓存。</p>
+            <p v-else class="saved-empty">{{ t('noSavedProfiles') }}</p>
           </div>
         </div>
         <div class="drawer-foot">
-          <button class="btn" @click="showProfilesDrawer = false">关闭</button>
+          <button class="btn" @click="showProfilesDrawer = false">{{ t('close') }}</button>
         </div>
       </aside>
     </div>
@@ -261,20 +269,20 @@
     <!-- 功能 A -->
     <section v-if="activeTab === 'gap'" class="card">
       <div class="row-gap">
-        <label class="field-label">意向 JUPAS 代码（逗号分隔，最多 20 个）：</label>
+        <label class="field-label">{{ t('targetCodesLabel') }}</label>
         <input v-model="targetCodesText" class="text-input grow" :placeholder="DEFAULT_TARGET_CODES" />
-        <button class="btn blue" @click="runGapOnly" :disabled="loading">分析意向</button>
+        <button class="btn blue" @click="runGapOnly" :disabled="loading">{{ t('analyzeTargets') }}</button>
       </div>
 
       <table class="data-table" v-if="gapResults.length">
         <thead>
           <tr>
             <th>JUPAS</th>
-            <th>大学 / 课程</th>
-            <th>计分公式</th>
-            <th>加权总分</th>
-            <th>中位数 / 下四分位</th>
-            <th>状态与 AI 追分建议</th>
+            <th>{{ t('colUniProg') }}</th>
+            <th>{{ t('colFormula') }}</th>
+            <th>{{ t('colWeightedTotal') }}</th>
+            <th>{{ t('colMedLq') }}</th>
+            <th>{{ t('colStatusAi') }}</th>
           </tr>
         </thead>
         <tbody>
@@ -282,10 +290,10 @@
             <td><strong class="code-tag">{{ item.jupasCode }}</strong></td>
             <td>
               <span class="uni-tag">{{ item.institution }}</span>
-              {{ item.nameZh || item.jupasCode }}
+              {{ progName(item) }}
             </td>
-            <td>{{ item.calculationMethodName }}</td>
-            <td><strong class="score-num">{{ item.weightedTotal ?? '待配置' }}</strong></td>
+            <td>{{ lz(item.calculationMethodName) }}</td>
+            <td><strong class="score-num">{{ item.weightedTotal ?? t('pendingConfig') }}</strong></td>
             <td>{{ item.median ?? '-' }} / {{ item.lowerQuartile ?? '-' }}</td>
             <td>
               <div class="status-row">
@@ -293,26 +301,26 @@
                 <span v-if="item.gapToMedian != null" :class="['badge', gapDiffClass(item.gapToMedian)]">
                   {{ formatGapDiff(item.gapToMedian) }}
                 </span>
-                <span v-if="item.professionalBoostApplied" class="badge orange-soft">专业优先</span>
+                <span v-if="item.professionalBoostApplied" class="badge orange-soft">{{ t('proBoostTag') }}</span>
                 <button
                   class="btn-ai"
                   @click="fetchAiAdvice(item)"
                   :disabled="aiLoading[item.jupasCode]"
                 >
-                  {{ aiLoading[item.jupasCode] ? 'AI 生成中...' : (item.aiAdvice ? '重新生成建议' : 'AI 追分建议') }}
+                  {{ aiLoading[item.jupasCode] ? t('aiGenerating') : (item.aiAdvice ? t('aiRegenerate') : t('aiAdviceBtn')) }}
                 </button>
               </div>
               <div v-if="item.formulaBreakdown" class="formula-mini">
                 <div class="formula-mini-head" @click="toggleExpand('gap_' + item.jupasCode)">
-                  <strong>算式透視：</strong><code>{{ item.formulaBreakdown }}</code>
-                  <span class="link-toggle">{{ expanded['gap_' + item.jupasCode] ? '收起詳解 ▲' : '展開繁體含義 ▼' }}</span>
+                  <strong>{{ t('formulaMiniLabel') }}</strong><code>{{ lz(item.formulaBreakdown) }}</code>
+                  <span class="link-toggle">{{ expanded['gap_' + item.jupasCode] ? t('collapseDetail') : t('expandDetail') }}</span>
                 </div>
                 <div v-if="expanded['gap_' + item.jupasCode]" class="explain-grid" style="margin-top:8px;">
-                  <div class="explain-item"><strong>① 錄取落差算式：</strong>{{ buildGapFormulaZh(item) }}</div>
-                  <div class="explain-item"><strong>② 跨校門檻率含義：</strong>{{ buildSelectivityFormulaZh(item) }}</div>
-                  <div class="explain-item"><strong>③ 綜合匹配度算式：</strong>{{ buildMatchFormulaZh(item) }}</div>
+                  <div class="explain-item"><strong>{{ t('gapFormulaTitle') }}</strong>{{ buildGapFormulaZh(item) }}</div>
+                  <div class="explain-item"><strong>{{ t('selectivityFormulaTitle') }}</strong>{{ buildSelectivityFormulaZh(item) }}</div>
+                  <div class="explain-item"><strong>{{ t('matchFormulaTitle') }}</strong>{{ buildMatchFormulaZh(item) }}</div>
                   <div class="explain-item" v-if="item.steps && item.steps.length">
-                    <strong>④ 逐科明細：</strong>
+                    <strong>{{ t('stepDetailTitle') }}</strong>
                     <span v-for="(s, si) in item.steps" :key="si" class="step-chip">
                       {{ s.subject }}({{ s.rawGrade }}→{{ s.convertedScore }}×{{ s.weight }}={{ s.weightedScore }}｜{{ formatRoleZh(s.role) }})
                     </span>
@@ -322,8 +330,8 @@
               <div v-for="(n, idx) in item.notes" :key="idx" class="note-line">{{ n }}</div>
               <div v-if="chatOpen[item.jupasCode] || item.aiAdvice" class="chat-panel">
                 <div class="chat-head">
-                  <span>RightPick AI 升学顾问（可连续追问）</span>
-                  <button class="chat-clear" @click="clearChat(item.jupasCode)">清空对话</button>
+                  <span>{{ t('aiAdvisorTitle') }}</span>
+                  <button class="chat-clear" @click="clearChat(item.jupasCode)">{{ t('clearChat') }}</button>
                 </div>
                 <div class="chat-messages">
                   <div
@@ -331,12 +339,12 @@
                     :key="midx"
                     :class="['chat-msg', m.role]"
                   >
-                    <span class="msg-role">{{ m.role === 'user' ? '我' : 'AI' }}</span>
+                    <span class="msg-role">{{ m.role === 'user' ? t('chatUserLabel') : 'AI' }}</span>
                     <div class="msg-bubble">{{ m.content }}</div>
                   </div>
                   <div v-if="aiLoading[item.jupasCode]" class="chat-msg assistant">
                     <span class="msg-role">AI</span>
-                    <div class="msg-bubble typing">思考中，正在结合你的 DSE 分数与历年收生数据分析...</div>
+                    <div class="msg-bubble typing">{{ t('chatThinking') }}</div>
                   </div>
                 </div>
                 <div class="quick-prompts">
@@ -352,7 +360,7 @@
                   <input
                     v-model="chatInputs[item.jupasCode]"
                     class="chat-input"
-                    placeholder="继续追问，例如：英文升到 5* 后稳阵吗？"
+                    :placeholder="t('chatPlaceholder')"
                     :disabled="aiLoading[item.jupasCode]"
                     @keyup.enter="sendFollowUp(item)"
                   />
@@ -360,20 +368,20 @@
                     class="btn blue chat-send"
                     :disabled="aiLoading[item.jupasCode] || !(chatInputs[item.jupasCode] || '').trim()"
                     @click="sendFollowUp(item)"
-                  >发送</button>
+                  >{{ t('sendBtn') }}</button>
                 </div>
               </div>
             </td>
           </tr>
         </tbody>
       </table>
-      <p v-else class="empty-tip">请输入意向 JUPAS 代码（如 JS6004, JS4412）后点击「分析意向」。</p>
+      <p v-else class="empty-tip">{{ t('emptyGapTip') }}</p>
     </section>
 
     <!-- 功能 C -->
     <section v-if="activeTab === 'top20'" class="card">
       <div class="sort-mode-bar">
-        <span class="field-label">排序方案：</span>
+        <span class="field-label">{{ t('sortModeLabel') }}</span>
         <button
           v-for="m in sortModes"
           :key="m.value"
@@ -383,18 +391,18 @@
         >{{ m.label }}</button>
       </div>
       <div class="discipline-bar">
-        <span class="field-label">意向学科领域（可多选，不选则按选修科自动优先）：</span>
+        <span class="field-label">{{ t('disciplinePrompt') }}</span>
         <button
           v-for="d in disciplineOptions.filter(x => x.value !== 'all')"
           :key="d.value"
           :class="['preset-pill', { active: selectedPlanDisciplines.includes(d.value) }]"
           @click="togglePlanDiscipline(d.value)"
-        >{{ d.label }}</button>
+        >{{ disciplineLabel(d.value) }}</button>
         <button
           v-if="selectedPlanDisciplines.length"
           class="quick-chip"
           @click="selectedPlanDisciplines = []"
-        >清除领域筛选</button>
+        >{{ t('clearDiscipline') }}</button>
       </div>
       <div v-if="displayedTop20.length">
         <div v-for="(item, idx) in displayedTop20" :key="item.jupasCode" class="prog-item">
@@ -403,38 +411,38 @@
               <span class="rank-num">#{{ idx + 1 }}</span>
               <strong class="code-tag">{{ item.jupasCode }}</strong>
               <span class="uni-tag">{{ item.institution }}</span>
-              <span>{{ item.nameZh || item.jupasCode }}</span>
-              <span class="muted">（{{ item.calculationMethodName }}）</span>
-              <span v-if="item.professionalBoostApplied" class="badge orange-soft">专业优先</span>
+              <span>{{ progName(item) }}</span>
+              <span class="muted">（{{ lz(item.calculationMethodName) }}）</span>
+              <span v-if="item.professionalBoostApplied" class="badge orange-soft">{{ t('proBoostTag') }}</span>
             </div>
             <div class="prog-right">
               <span :class="['badge', item.gapStatus]">{{ formatStatus(item.gapStatus) }}</span>
               <span class="score-pill">
-                {{ item.weightedTotal ?? '-' }} / 中位 {{ item.median ?? '-' }}
+                {{ item.weightedTotal ?? '-' }} / {{ t('medianShort') }} {{ item.median ?? '-' }}
               </span>
               <span v-if="item.selectivityPct != null" class="sel-pill">
-                门槛率 {{ Math.round(item.selectivityPct) }}%
+                {{ t('selectivityShort') }} {{ Math.round(item.selectivityPct) }}%
               </span>
               <span v-if="item.compositeRankScore != null" class="fit-pill">
-                匹配 {{ item.compositeRankScore }}
+                {{ t('matchShort') }} {{ item.compositeRankScore }}
               </span>
-              <span class="link-toggle">{{ expanded[item.jupasCode] ? '收起算式 ▲' : '算式透视 ▼' }}</span>
+              <span class="link-toggle">{{ expanded[item.jupasCode] ? t('collapseFormula') : t('expandFormula') }}</span>
             </div>
           </div>
           <div v-if="expanded[item.jupasCode]" class="steps-box">
             <div class="formula-banner" v-if="item.formulaBreakdown">
-              <div class="formula-title">【詳細計分算式】（計分規則：{{ item.calculationMethodName }}；先加權再挑選最佳科目）</div>
-              <code class="formula-expr">{{ item.formulaBreakdown }}</code>
+              <div class="formula-title">{{ t('formulaHeaderPrefix') }} ({{ t('formulaRuleLabel') }}: {{ lz(item.calculationMethodName) }} · {{ t('formulaOrderNote') }})</div>
+              <code class="formula-expr">{{ lz(item.formulaBreakdown) }}</code>
             </div>
             <table class="data-table" v-if="item.steps && item.steps.length">
               <thead>
                 <tr>
-                  <th>科目</th>
-                  <th>原始等級</th>
-                  <th>院校換算分</th>
-                  <th>科目權重</th>
-                  <th>加權得分</th>
-                  <th>計分角色與含義</th>
+                  <th>{{ t('colSubject') }}</th>
+                  <th>{{ t('colRawGrade') }}</th>
+                  <th>{{ t('colConverted') }}</th>
+                  <th>{{ t('colWeight') }}</th>
+                  <th>{{ t('colWeighted') }}</th>
+                  <th>{{ t('colRole') }}</th>
                 </tr>
               </thead>
               <tbody>
@@ -450,90 +458,93 @@
             </table>
             <div class="explain-grid">
               <div class="explain-item">
-                <strong>① 錄取落差算式：</strong>{{ buildGapFormulaZh(item) }}
+                <strong>{{ t('gapFormulaTitle') }}</strong>{{ buildGapFormulaZh(item) }}
               </div>
               <div class="explain-item">
-                <strong>② 跨校門檻率含義：</strong>{{ buildSelectivityFormulaZh(item) }}
+                <strong>{{ t('selectivityFormulaTitle') }}</strong>{{ buildSelectivityFormulaZh(item) }}
               </div>
               <div class="explain-item">
-                <strong>③ 綜合匹配度算式：</strong>{{ buildMatchFormulaZh(item) }}
+                <strong>{{ t('matchFormulaTitle') }}</strong>{{ buildMatchFormulaZh(item) }}
               </div>
             </div>
             <div v-if="item.notes && item.notes.length" class="formula-notes">
-              <strong>系統核對備註：</strong>{{ item.notes.join('；') }}
+              <strong>{{ t('systemNotesLabel') }}</strong>{{ lz(item.notes.join('；')) }}
             </div>
           </div>
         </div>
       </div>
-      <p v-else class="empty-tip">暂无推荐数据，请点击「重新计算全库」。</p>
+      <p v-else class="empty-tip">{{ t('emptyTop20Tip') }}</p>
     </section>
 
     <!-- 功能 D -->
     <section v-if="activeTab === 'eligible'" class="card">
       <div class="filter-bar">
-        <input v-model="filterInstitution" class="text-input" placeholder="按大学筛选（如 HKU / CUHK / CityU）" />
+        <input v-model="filterInstitution" class="text-input" :placeholder="t('filterUniPlaceholder')" />
         <select v-model="filterDiscipline" class="text-input">
-          <option v-for="d in disciplineOptions" :key="d.value" :value="d.value">{{ d.label }}</option>
+          <option v-for="d in disciplineOptions" :key="d.value" :value="d.value">{{ disciplineLabel(d.value) }}</option>
         </select>
         <select v-model="sortBy" class="text-input" @change="loadEligible">
-          <option value="selectivity">按录取门槛率（高→低）</option>
-          <option value="best_fit">按综合匹配度（高→低）</option>
-          <option value="institution">按大学分组排序</option>
+          <option value="selectivity">{{ t('sortEligSelectivity') }}</option>
+          <option value="best_fit">{{ t('sortEligBestFit') }}</option>
+          <option value="institution">{{ t('sortEligInstitution') }}</option>
         </select>
-        <button class="btn blue" @click="loadEligible" :disabled="loading">筛选</button>
+        <button class="btn blue" @click="loadEligible" :disabled="loading">{{ t('filterBtn') }}</button>
       </div>
       <table class="data-table" v-if="filteredEligibleItems.length">
         <thead>
-          <tr><th>JUPAS</th><th>大學</th><th>課程</th><th>計分法</th><th>總分 / 中位數</th><th>門檻率</th><th>狀態</th><th>算式</th></tr>
+          <tr><th>JUPAS</th><th>{{ t('colUni') }}</th><th>{{ t('colProg') }}</th><th>{{ t('colMethod') }}</th><th>{{ t('colScoreMed') }}</th><th>{{ t('colSelectivity') }}</th><th>{{ t('colStatus') }}</th><th>{{ t('colFormulaShort') }}</th></tr>
         </thead>
         <tbody>
           <template v-for="item in filteredEligibleItems" :key="item.jupasCode">
             <tr>
               <td><strong class="code-tag">{{ item.jupasCode }}</strong></td>
               <td><span class="uni-tag">{{ item.institution }}</span></td>
-              <td>{{ item.nameZh || item.jupasCode }}</td>
-              <td>{{ item.calculationMethodName }}</td>
+              <td>{{ progName(item) }}</td>
+              <td>{{ lz(item.calculationMethodName) }}</td>
               <td><strong class="score-num">{{ item.weightedTotal ?? '-' }}</strong> / {{ item.median ?? '-' }}</td>
               <td>{{ item.selectivityPct != null ? Math.round(item.selectivityPct) + '%' : '-' }}</td>
               <td><span :class="['badge', item.gapStatus]">{{ formatStatus(item.gapStatus) }}</span></td>
               <td>
                 <button class="btn-link" @click="toggleExpand('elig_' + item.jupasCode)">
-                  {{ expanded['elig_' + item.jupasCode] ? '收起 ▲' : '算式 ▼' }}
+                  {{ expanded['elig_' + item.jupasCode] ? t('collapseShort') : t('expandShort') }}
                 </button>
               </td>
             </tr>
             <tr v-if="expanded['elig_' + item.jupasCode]">
               <td colspan="8" class="elig-expand-cell">
                 <div class="formula-banner" v-if="item.formulaBreakdown">
-                  <div class="formula-title">【詳細計分算式】（{{ item.calculationMethodName }}；先加權再挑科）</div>
-                  <code class="formula-expr">{{ item.formulaBreakdown }}</code>
+                  <div class="formula-title">{{ t('formulaHeaderPrefix') }}（{{ lz(item.calculationMethodName) }}；{{ t('formulaOrderNote') }}）</div>
+                  <code class="formula-expr">{{ lz(item.formulaBreakdown) }}</code>
                 </div>
                 <div class="explain-grid">
-                  <div class="explain-item"><strong>① 錄取落差算式：</strong>{{ buildGapFormulaZh(item) }}</div>
-                  <div class="explain-item"><strong>② 跨校門檻率含義：</strong>{{ buildSelectivityFormulaZh(item) }}</div>
-                  <div class="explain-item"><strong>③ 綜合匹配度算式：</strong>{{ buildMatchFormulaZh(item) }}</div>
+                  <div class="explain-item"><strong>{{ t('gapFormulaTitle') }}</strong>{{ buildGapFormulaZh(item) }}</div>
+                  <div class="explain-item"><strong>{{ t('selectivityFormulaTitle') }}</strong>{{ buildSelectivityFormulaZh(item) }}</div>
+                  <div class="explain-item"><strong>{{ t('matchFormulaTitle') }}</strong>{{ buildMatchFormulaZh(item) }}</div>
                 </div>
               </td>
             </tr>
           </template>
         </tbody>
       </table>
-      <p v-else class="empty-tip">当前筛选条件下暂无合资格课程。</p>
+      <p v-else class="empty-tip">{{ t('emptyEligibleTip') }}</p>
     </section>
 
     <!-- 管理员后台（仅 ADMIN 账号登录可见：草稿审批回写、画像批量导入、脱敏问卷查看） -->
     <section v-if="activeTab === 'admin' && currentUser && currentUser.role === 'ADMIN'" class="card admin-panel">
       <div class="section-head">
-        <h2>管理员后台（Admin Console）</h2>
+        <h2>{{ t('adminTitle') }}</h2>
         <div class="admin-subtabs">
+          <button :class="['btn sm', { orange: adminSubTab === 'programmes' }]" @click="adminSubTab = 'programmes'; loadAdminProgrammes()">
+            {{ t('adminTabProgs') }}
+          </button>
           <button :class="['btn sm', { orange: adminSubTab === 'drafts' }]" @click="adminSubTab = 'drafts'; loadAdminDrafts()">
-            草稿审核与回写
+            {{ t('adminTabDrafts') }}
           </button>
           <button :class="['btn sm', { orange: adminSubTab === 'profiles' }]" @click="adminSubTab = 'profiles'">
-            画像批量导入 / 查询
+            {{ t('adminTabProfiles') }}
           </button>
           <button :class="['btn sm', { orange: adminSubTab === 'questionnaires' }]" @click="adminSubTab = 'questionnaires'; loadAdminQuestionnaires()">
-            脱敏问卷样本
+            {{ t('adminTabQuestionnaires') }}
           </button>
         </div>
       </div>
@@ -545,6 +556,64 @@
       <div v-if="adminError" class="error-banner">
         <span>{{ adminError }}</span>
         <button class="btn-close" @click="adminError = ''">×</button>
+      </div>
+
+      <!-- 子模块 0：非技术人员友好的课程收生要求、计分公式与科目权重结构化管理 -->
+      <div v-if="adminSubTab === 'programmes'">
+        <div class="admin-toolbar">
+          <div class="row-gap">
+            <input v-model="progFilterKw" class="text-input sm-input" placeholder="搜索 JUPAS 代码或课程名..." @keyup.enter="loadAdminProgrammes" />
+            <select v-model="progFilterInst" class="text-input sm-input" @change="loadAdminProgrammes">
+              <option value="">全部院校</option>
+              <option v-for="inst in ['HKU','CUHK','HKUST','PolyU','CityU','HKBU','LU','EdUHK','HKMU']" :key="inst" :value="inst">{{ inst }}</option>
+            </select>
+            <button class="btn sm blue" :disabled="adminLoading" @click="loadAdminProgrammes">搜索</button>
+          </div>
+          <div class="row-gap">
+            <button class="btn sm" @click="exportProgrammesCsv" :disabled="!adminProgrammes.length">
+              一键导出 CSV（Excel 可编辑）
+            </button>
+            <label class="btn sm orange file-upload-btn">
+              一键导入 / 更新 (CSV / JSON)
+              <input type="file" accept=".csv,.json,text/csv,application/json" style="display:none" @change="onBulkProgrammeFileChange" />
+            </label>
+            <button class="btn sm blue" @click="openEditProgrammeModal(null)">+ 新增课程</button>
+          </div>
+        </div>
+
+        <p class="modal-sub" style="margin-bottom: 10px;">
+          共 {{ adminProgrammes.length }} 门课程。点击「一键导出 CSV」可用 Excel 批量修改收生要求、计分公式（1~37）及各科权重，保存为 UTF-8 CSV 后点击「一键导入 / 更新」即实时生效。
+        </p>
+
+        <div class="table-scroll" v-if="adminProgrammes.length">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>JUPAS</th>
+                <th>院校 / 课程名称</th>
+                <th>{{ t('colFormula') }}</th>
+                <th>中位 / 下四分位</th>
+                <th>最低要求 (中/英/数/M)</th>
+                <th>加权科目 (≠1.0)</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="p in adminProgrammes" :key="p.jupasCode">
+                <td><strong class="code-tag">{{ p.jupasCode }}</strong></td>
+                <td><span class="uni-tag">{{ p.institution }}</span> {{ p.nameZh || p.nameEn }}</td>
+                <td>#{{ p.calculationMethodId }} {{ p.calculationMethodName }}</td>
+                <td>{{ p.median ?? '-' }} / {{ p.lowerQuartile ?? '-' }}</td>
+                <td>{{ p.minChi }}/{{ p.minEng }}/{{ p.minMathCp }}/{{ p.minM1M2 }}</td>
+                <td><span class="modal-sub">{{ summarizeNonOneWeights(p.weights) }}</span></td>
+                <td>
+                  <button class="btn sm" @click="openEditProgrammeModal(p)">编辑</button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p v-else class="empty-tip">暂无匹配课程，请点击搜索或切换院校。</p>
       </div>
 
       <!-- 子模块 1：草稿审核与主表事务回写 -->
@@ -670,7 +739,7 @@
         </div>
       </div>
 
-      <!-- 子模块 3：脱敏问卷样本查看 -->
+      <!-- 子模块 3：{{ t('adminTabQuestionnaires') }}查看 -->
       <div v-if="adminSubTab === 'questionnaires'">
         <div class="admin-toolbar">
           <div class="row-gap">
@@ -686,7 +755,7 @@
               <th>ID</th>
               <th>匿名/脱敏姓名</th>
               <th>脱敏邮箱</th>
-              <th>大学 / 课程</th>
+              <th>{{ t('colUniProg') }}</th>
               <th>JUPAS</th>
               <th>入学年份</th>
               <th>六型人格 (W/S/C/I/R/E)</th>
@@ -708,11 +777,85 @@
       </div>
     </section>
 
+    <!-- 课程收生要求、计分公式与科目权重可视化编辑弹窗（非技术人员零 JSON 编辑） -->
+    <div v-if="editProgModalOpen" class="modal-mask" @click.self="editProgModalOpen = false">
+      <div class="modal-card wide-modal">
+        <div class="modal-head">
+          <h3>{{ editProgIsNew ? '新增 JUPAS 课程' : '编辑课程：' + editProgForm.jupasCode }}</h3>
+          <button class="btn-close dark" @click="editProgModalOpen = false">×</button>
+        </div>
+        <div class="modal-body">
+          <div class="admin-form-grid">
+            <div>
+              <label class="modal-label">JUPAS 代码 *</label>
+              <input v-model="editProgForm.jupasCode" class="text-input full-input" :disabled="!editProgIsNew" placeholder="如：JS6004" />
+            </div>
+            <div>
+              <label class="modal-label">院校 *</label>
+              <input v-model="editProgForm.institution" class="text-input full-input" placeholder="如：HKU / CUHK" />
+            </div>
+            <div>
+              <label class="modal-label">中文名称</label>
+              <input v-model="editProgForm.nameZh" class="text-input full-input" />
+            </div>
+            <div>
+              <label class="modal-label">英文名称</label>
+              <input v-model="editProgForm.nameEn" class="text-input full-input" />
+            </div>
+            <div class="span-2">
+              <label class="modal-label">计分公式（1~37 标准化规则）</label>
+              <select v-model.number="editProgForm.calculationMethodId" class="text-input full-input">
+                <option v-for="m in adminMethods" :key="m.id" :value="m.id">#{{ m.id }} · {{ m.name }}</option>
+              </select>
+            </div>
+            <div>
+              <label class="modal-label">中位数 (Median)</label>
+              <input v-model="editProgForm.median" type="number" step="0.1" class="text-input full-input" />
+            </div>
+            <div>
+              <label class="modal-label">下四分位 (Lower Quartile)</label>
+              <input v-model="editProgForm.lowerQuartile" type="number" step="0.1" class="text-input full-input" />
+            </div>
+          </div>
+
+          <div class="drawer-section" style="margin-top: 8px;">
+            <div class="drawer-section-title">最低收生要求（Minimum Requirements）</div>
+            <div class="weight-grid">
+              <div><label class="modal-label">中文最低</label><input v-model.number="editProgForm.minChi" type="number" min="0" max="7" class="text-input full-input" /></div>
+              <div><label class="modal-label">英文最低</label><input v-model.number="editProgForm.minEng" type="number" min="0" max="7" class="text-input full-input" /></div>
+              <div><label class="modal-label">数学最低</label><input v-model.number="editProgForm.minMathCp" type="number" min="0" max="7" class="text-input full-input" /></div>
+              <div><label class="modal-label">M1/M2 最低</label><input v-model.number="editProgForm.minM1M2" type="number" min="0" max="7" class="text-input full-input" /></div>
+            </div>
+            <div class="admin-form-grid">
+              <div><label class="modal-label">选修要求 1</label><input v-model="editProgForm.elective1" class="text-input full-input" placeholder='如：subj="BIO" or "CHEM", low=3' /></div>
+              <div><label class="modal-label">选修要求 2</label><input v-model="editProgForm.elective2" class="text-input full-input" /></div>
+            </div>
+          </div>
+
+          <div class="drawer-section" style="margin-top: 8px;">
+            <div class="drawer-section-title">科目比重（Weighting，默认 1.0）</div>
+            <div class="weight-grid">
+              <div v-for="col in adminWeightCols" :key="col.key">
+                <label class="modal-label">{{ col.label }}</label>
+                <input v-model.number="editProgForm.weights[col.key]" type="number" step="0.05" min="0" max="5" class="text-input full-input" />
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="modal-foot">
+          <button class="btn" @click="editProgModalOpen = false">取消</button>
+          <button class="btn orange" :disabled="adminLoading" @click="saveEditedProgramme">
+            {{ adminLoading ? '保存中...' : '保存并立即生效' }}
+          </button>
+        </div>
+      </div>
+    </div>
+
     <!-- 登录 / 注册弹窗 -->
     <div v-if="showAuthModal" class="modal-mask" @click.self="showAuthModal = false">
       <div class="modal-card">
         <div class="modal-head">
-          <h3>{{ authMode === 'login' ? '账号登录' : '注册新账号' }}</h3>
+          <h3>{{ authMode === 'login' ? t('loginModalTitle') : t('registerModalTitle') }}</h3>
           <button class="btn-close dark" @click="showAuthModal = false">×</button>
         </div>
         <div class="auth-tabs">
@@ -739,7 +882,7 @@
         <div class="modal-foot">
           <button class="btn" @click="showAuthModal = false">取消</button>
           <button class="btn orange" :disabled="authLoading" @click="submitAuth">
-            {{ authLoading ? '提交中...' : (authMode === 'login' ? '立即登录' : '注册并登录') }}
+            {{ authLoading ? t('submitting') : (authMode === 'login' ? t('submitLogin') : t('submitRegister')) }}
           </button>
         </div>
       </div>
@@ -802,7 +945,7 @@
     </div>
 
     <footer class="disclaimer">
-      {{ disclaimer || '数据基于历年收生统计，仅供参考，最终收生要求及计分方法以各大学及 JUPAS 官方最新公布为准。' }}
+      {{ t('disclaimerDefault') }}
     </footer>
   </div>
 </template>
@@ -810,6 +953,41 @@
 <script setup>
 import { reactive, ref, computed, onMounted } from 'vue'
 import { jupasApi, authApi, authStorage, adminApi } from './api'
+import { LANG_STORAGE_KEY, LANG_OPTIONS, MESSAGES, SUBJECT_NAMES, PRIORITY_LABELS, TRAIT_LABELS, DISCIPLINE_LABELS, PRESET_LABELS, QUICK_QUESTIONS, formatRoleI18n, localizeZh } from './i18n'
+
+
+// =========================================================================
+// 多语言切换（繁體 zh-HK / 简体 zh-CN / English en）
+// =========================================================================
+const savedLang = localStorage.getItem(LANG_STORAGE_KEY)
+const lang = ref(['zh-HK', 'zh-CN', 'en'].includes(savedLang) ? savedLang : 'zh-HK')
+function setLang(code) {
+  lang.value = code
+  localStorage.setItem(LANG_STORAGE_KEY, code)
+}
+function t(key) {
+  return MESSAGES[lang.value]?.[key] ?? MESSAGES['zh-HK']?.[key] ?? key
+}
+function lz(text) {
+  return localizeZh(text, lang.value)
+}
+function progName(item) {
+  if (!item) return ''
+  if (lang.value === 'en') return item.nameEn || item.nameZh || item.jupasCode
+  return lz(item.nameZh || item.nameEn || item.jupasCode)
+}
+function disciplineLabel(val) {
+  return DISCIPLINE_LABELS[val]?.[lang.value] || val
+}
+function presetLabel(preset) {
+  return PRESET_LABELS[preset.id]?.[lang.value] || lz(preset.name)
+}
+function priorityLabel(p) {
+  return PRIORITY_LABELS[p]?.[lang.value] || p
+}
+function traitLabel(code) {
+  return TRAIT_LABELS[code]?.[lang.value] || code
+}
 
 const activeTab = ref('top20')
 const loading = ref(false)
@@ -864,12 +1042,12 @@ function applyPersonalityPreset(scores) {
   runAll()
 }
 const top20SortMode = ref('best_fit')
-const sortModes = [
-  { value: 'best_fit',    label: '精准匹配（冲稳保）' },
-  { value: 'selectivity', label: '高门槛优先（最好到最坏）' },
-  { value: 'safe_first',  label: '稳阵保底优先（稳阵最好到最坏）' },
-  { value: 'stretch',     label: '冲刺博一博（边缘冲刺最好到最坏）' }
-]
+const sortModes = computed(() => [
+  { value: 'best_fit',    label: t('sortBestFit') },
+  { value: 'selectivity', label: t('sortSelectivity') },
+  { value: 'safe_first',  label: t('sortSafeFirst') },
+  { value: 'stretch',     label: t('sortStretch') }
+])
 
 const priorityOptions = ['高薪', '成為專業人士', '快樂', '工作與生活平衡', '準時下班', '壓力低', '應用過往知識']
 const selectedTopPriorities = ref(['成為專業人士'])
@@ -949,6 +1127,8 @@ const subjectList = computed(() => Object.keys(grades))
 const availableSubjects = computed(() => allSubjectCatalog.filter(s => !(s.code in grades)))
 
 function subjectLabel(code) {
+  const localized = SUBJECT_NAMES[code]?.[lang.value]
+  if (localized) return `${localized} (${code})`
   const found = allSubjectCatalog.find(s => s.code === code)
   return found ? `${found.label} (${code})` : code
 }
@@ -1019,11 +1199,7 @@ const aiLoading = reactive({})
 const chatOpen = reactive({})
 const chatHistories = reactive({})
 const chatInputs = reactive({})
-const quickQuestions = [
-  '哪一科升一级性价比最高？',
-  '放 Band A 还是 Band B 更稳？',
-  '面试和备选课程怎么搭配？'
-]
+const quickQuestions = computed(() => QUICK_QUESTIONS[lang.value] || QUICK_QUESTIONS['zh-HK'])
 
 function getMessages(item) {
   const code = item.jupasCode
@@ -1110,22 +1286,22 @@ function gapDiffClass(diff) {
 
 function formatGapDiff(diff) {
   const rounded = Math.round(diff * 100) / 100
+  if (lang.value === 'en') {
+    if (rounded > 0) return `+${rounded} above`
+    if (rounded < 0) return `${Math.abs(rounded)} below`
+    return 'At median'
+  }
+  if (lang.value === 'zh-CN') {
+    if (rounded > 0) return `高出 +${rounded} 分`
+    if (rounded < 0) return `欠 ${Math.abs(rounded)} 分`
+    return '刚好达中位'
+  }
   if (rounded > 0) return `高出 +${rounded} 分`
   if (rounded < 0) return `欠 ${Math.abs(rounded)} 分`
-  return '刚好达中位'
+  return '剛好達中位'
 }
 
-function formatStatus(status) {
-  const map = {
-    safe: '稳阵',
-    borderline: '边缘冲刺',
-    below_target: '暂未达标',
-    ineligible: '不合资格',
-    pending_config: '待补数据',
-    threshold_not_configured: '待配阈值'
-  }
-  return map[status] || status || '-'
-}
+function formatStatus(s) { return formatStatusZh(s) }
 
 function buildInput(includeAi = false, overrideCodes = null) {
   const rawCodes = (targetCodesText.value || '').trim() || DEFAULT_TARGET_CODES
@@ -1296,46 +1472,33 @@ function toggleExpand(code) {
 }
 
 function formatRoleZh(role) {
-  if (!role) return '計入科目'
-  const r = String(role).toLowerCase()
-  const isWeightCapped = r.endsWith('_weight_capped') || r.endsWith('_capped')
-  const base = r.replace(/_weight_capped$/, '').replace(/_capped$/, '')
-  let label = ''
-  if (base === 'compulsory' || base === 'required') {
-    label = '核心必修（必須計入總分）'
-  } else if (base === 'best_n') {
-    label = '最佳 N 科（按加權後分數由高至低挑選）'
-  } else if (base.startsWith('slot_') || base === 'pool_required') {
-    label = '指定選修池（從指定科目組選取最高分）'
-  } else if (base.startsWith('bonus_6th')) {
-    const m = base.match(/x([0-9.]+)/)
-    label = m ? `第 6 科額外加分（按 ×${m[1]} 折算累加）` : '第 6 科額外加分（按院校比例折算累加）'
-  } else if (base.startsWith('bonus_7th')) {
-    const m = base.match(/x([0-9.]+)/)
-    label = m ? `第 7 科額外加分（按 ×${m[1]} 折算累加）` : '第 7 科額外加分（按院校比例折算累加）'
-  } else {
-    label = role
-  }
-  return isWeightCapped ? `${label}｜已觸發加權科數上限，降回原分` : label
+  return formatRoleI18n(role, lang.value)
 }
 
 function formatStatusZh(status) {
-  const map = {
-    safe: '穩陣',
-    borderline: '邊緣衝刺',
-    reach: '難度較高',
-    ineligible: '未達門檻',
-    unknown: '待補數據',
-  }
-  return map[status] || status || '未知'
+  const keyMap = { safe: 'statusSafe', borderline: 'statusBorderline', reach: 'statusReach', ineligible: 'statusIneligible', unknown: 'statusUnknown' }
+  return keyMap[status] ? t(keyMap[status]) : (status || '-')
 }
 
 function buildGapFormulaZh(item) {
   if (item.weightedTotal == null || item.median == null) {
-    return '該課程暫缺歷史中位數或計分條件，無法計算落差。'
+    if (lang.value === 'en') return 'Missing historical median or scoring rule; gap cannot be calculated.'
+    return lang.value === 'zh-CN' ? '该课程暂缺历史中位数或计分条件，无法计算落差。' : '該課程暫缺歷史中位數或計分條件，無法計算落差。'
   }
   const diff = (item.weightedTotal - item.median).toFixed(2)
   const sign = Number(diff) >= 0 ? `+${diff}` : diff
+  if (lang.value === 'en') {
+    const lqTxt = item.lowerQuartile != null
+      ? `LQ ${item.lowerQuartile} (borderline ≥ ${(item.lowerQuartile - 1.0).toFixed(2)})`
+      : `No LQ (borderline = Median × 94% = ${(item.median * 0.94).toFixed(2)})`
+    return `Weighted total ${item.weightedTotal} − Median ${item.median} = ${sign}; Safe ≥ ${item.median}, ${lqTxt} → Status: ${formatStatusZh(item.gapStatus)}.`
+  }
+  if (lang.value === 'zh-CN') {
+    const lqTxt = item.lowerQuartile != null
+      ? `下四分位 ${item.lowerQuartile}（边缘线 = ${item.lowerQuartile} − 1.0 = ${(item.lowerQuartile - 1.0).toFixed(2)}）`
+      : `无下四分位，边缘线按中位数×94% = ${(item.median * 0.94).toFixed(2)}`
+    return `你的加权总分 ${item.weightedTotal} − 参考中位数 ${item.median} = ${sign} 分；稳阵门槛 ≥ 中位数（${item.median}），${lqTxt} → 判定为「${formatStatusZh(item.gapStatus)}」。`
+  }
   const lqTxt = item.lowerQuartile != null
     ? `下四分位 ${item.lowerQuartile}（邊緣線 = ${item.lowerQuartile} − 1.0 = ${(item.lowerQuartile - 1.0).toFixed(2)}）`
     : `無下四分位，邊緣線按中位數×94% = ${(item.median * 0.94).toFixed(2)}`
@@ -1344,20 +1507,35 @@ function buildGapFormulaZh(item) {
 
 function buildSelectivityFormulaZh(item) {
   if (item.selectivityPct == null) {
-    return '暫無跨校門檻率（缺少中位數或滿分基準）。'
+    if (lang.value === 'en') return 'No cross-university selectivity available (missing median or max score).'
+    return lang.value === 'zh-CN' ? '暂无跨校门槛率（缺少中位数或满分基准）。' : '暫無跨校門檻率（缺少中位數或滿分基準）。'
+  }
+  if (lang.value === 'en') {
+    return `${Math.round(item.selectivityPct)}% (derived from Median ${item.median ?? '-'} ÷ Full 5** Max ${item.maxPossibleScore ?? '-'} normalized to a 7-point scale across 7-pt and 8.5-pt systems).`
+  }
+  if (lang.value === 'zh-CN') {
+    return `门槛率 ${Math.round(item.selectivityPct)}%（由中位数 ${item.median ?? '-'} ÷ 该课程全 5** 满分 ${item.maxPossibleScore ?? '-'} 反推平均所需等效 DSE 等级，再 ÷ 7 × 100%，用以消除 7 分制与 8.5 分制差异）。`
   }
   return `門檻率 ${Math.round(item.selectivityPct)}%（由中位數 ${item.median ?? '-'} ÷ 該課程全 5** 滿分 ${item.maxPossibleScore ?? '-'} 反推平均所需等效 DSE 等級，再 ÷ 7 × 100%，用以消除 7 分制與 8.5 分制差異）。`
 }
 
 function buildMatchFormulaZh(item) {
   const parts = []
-  if (item.compositeRankScore != null) parts.push(`綜合匹配分 ${item.compositeRankScore}`)
-  if (item.personalityFitPct != null) parts.push(`六型人格契合度 ${Math.round(item.personalityFitPct)}%`)
-  if (item.attributeMatchPct != null) parts.push(`問卷畫像接近度 ${Math.round(item.attributeMatchPct)}%`)
-  if (item.professionalBoostApplied) parts.push('已觸發「高薪／專業人士」11 維動態佔重加權')
+  if (lang.value === 'en') {
+    if (item.compositeRankScore != null) parts.push(`Composite ${item.compositeRankScore}`)
+    if (item.personalityFitPct != null) parts.push(`Personality Fit ${Math.round(item.personalityFitPct)}%`)
+    if (item.attributeMatchPct != null) parts.push(`Survey Match ${Math.round(item.attributeMatchPct)}%`)
+    if (item.professionalBoostApplied) parts.push('Professional/High-Salary Boost Applied')
+    return parts.length ? parts.join(' | ') + ' (11-dim dynamic weighting + elective affinity).' : 'Computed from DSE fit and 11-dim base weights.'
+  }
+  const isCN = lang.value === 'zh-CN'
+  if (item.compositeRankScore != null) parts.push((isCN ? '综合匹配分 ' : '綜合匹配分 ') + item.compositeRankScore)
+  if (item.personalityFitPct != null) parts.push((isCN ? '六型人格契合度 ' : '六型人格契合度 ') + Math.round(item.personalityFitPct) + '%')
+  if (item.attributeMatchPct != null) parts.push((isCN ? '问卷画像接近度 ' : '問卷畫像接近度 ') + Math.round(item.attributeMatchPct) + '%')
+  if (item.professionalBoostApplied) parts.push(isCN ? '已触发「高薪／专业人士」11 维动态占重加权' : '已觸發「高薪／專業人士」11 維動態佔重加權')
   return parts.length
-    ? parts.join(' ｜ ') + '（按 11 維動態佔重加權平均，並結合選修科親和度微調）。'
-    : '按 DSE 成績配合度與 11 維基礎佔重計算。'
+    ? parts.join(' ｜ ') + (isCN ? '（按 11 维动态占重加权平均，并结合选修科亲和度微调）。' : '（按 11 維動態佔重加權平均，並結合選修科親和度微調）。')
+    : (isCN ? '按 DSE 成绩配合度与 11 维基础占重计算。' : '按 DSE 成績配合度與 11 維基礎佔重計算。')
 }
 
 
@@ -1605,7 +1783,7 @@ async function bootstrapApp() {
 // =========================================================================
 // 管理员后台（草稿审批回写、画像批量导入、脱敏问卷查看）
 // =========================================================================
-const adminSubTab = ref('drafts')
+const adminSubTab = ref('programmes')
 const adminLoading = ref(false)
 const adminNotice = ref('')
 const adminError = ref('')
@@ -1633,7 +1811,8 @@ function openAdminTab() {
   activeTab.value = 'admin'
   adminNotice.value = ''
   adminError.value = ''
-  if (adminSubTab.value === 'drafts') loadAdminDrafts()
+  if (adminSubTab.value === 'programmes') loadAdminProgrammes()
+  else if (adminSubTab.value === 'drafts') loadAdminDrafts()
   else if (adminSubTab.value === 'questionnaires') loadAdminQuestionnaires()
 }
 
@@ -1790,6 +1969,244 @@ async function loadAdminQuestionnaires() {
   } finally {
     adminLoading.value = false
   }
+}
+
+
+// 课程收生要求、计分公式与科目权重结构化管理 + 一键 CSV/JSON 导入导出
+const adminWeightCols = [
+  { key: 'chi', label: '中文' }, { key: 'eng', label: '英文' }, { key: 'math_cp', label: '数学' },
+  { key: 'math_m1', label: 'M1' }, { key: 'math_m2', label: 'M2' }, { key: 'bio', label: '生物' },
+  { key: 'chem', label: '化学' }, { key: 'phy', label: '物理' }, { key: 'econ', label: '经济' },
+  { key: 'geog', label: '地理' }, { key: 'hist', label: '世史' }, { key: 'chist', label: '中史' },
+  { key: 'clit', label: '中文本' }, { key: 'liteng', label: '英文本' }, { key: 'ers', label: '伦宗' }, { key: 'ths', label: '旅款' }
+]
+const progFilterKw = ref('')
+const progFilterInst = ref('')
+const adminProgrammes = ref([])
+const adminMethods = ref([])
+const editProgModalOpen = ref(false)
+const editProgIsNew = ref(false)
+const editProgForm = reactive({
+  jupasCode: '', institution: '', nameZh: '', nameEn: '', calculationMethodId: 1,
+  upperQuartile: '', median: '', lowerQuartile: '', disciplineType: '',
+  minChi: 0, minEng: 0, minMathCp: 0, minM1M2: 0, elective1: '', elective2: '', elective3: '',
+  weights: {}
+})
+
+async function loadAdminProgrammes() {
+  adminLoading.value = true
+  adminError.value = ''
+  try {
+    const res = await adminApi.listAdminProgrammes({
+      institution: progFilterInst.value || undefined,
+      keyword: progFilterKw.value.trim() || undefined
+    })
+    adminProgrammes.value = res.items || []
+    adminMethods.value = res.methods || []
+  } catch (err) {
+    adminError.value = '加载课程配置失败：' + (err?.response?.data?.message || err.message)
+  } finally {
+    adminLoading.value = false
+  }
+}
+
+function summarizeNonOneWeights(weights) {
+  if (!weights) return '全 1.0'
+  const list = Object.entries(weights)
+    .filter(([, v]) => v != null && Number(v) !== 1)
+    .map(([k, v]) => `${k.toUpperCase()}×${v}`)
+  return list.length ? list.join('、') : '全 1.0'
+}
+
+function openEditProgrammeModal(p) {
+  editProgIsNew.value = !p
+  const baseWeights = {}
+  adminWeightCols.forEach((c) => { baseWeights[c.key] = p?.weights?.[c.key] != null ? Number(p.weights[c.key]) : 1.0 })
+  Object.assign(editProgForm, {
+    jupasCode: p?.jupasCode || '',
+    institution: p?.institution || '',
+    nameZh: p?.nameZh || '',
+    nameEn: p?.nameEn || '',
+    calculationMethodId: p?.calculationMethodId || 1,
+    upperQuartile: p?.upperQuartile ?? '',
+    median: p?.median ?? '',
+    lowerQuartile: p?.lowerQuartile ?? '',
+    disciplineType: p?.disciplineType || '',
+    minChi: p?.minChi ?? 0,
+    minEng: p?.minEng ?? 0,
+    minMathCp: p?.minMathCp ?? 0,
+    minM1M2: p?.minM1M2 ?? 0,
+    elective1: p?.elective1 || '',
+    elective2: p?.elective2 || '',
+    elective3: p?.elective3 || '',
+    weights: baseWeights
+  })
+  editProgModalOpen.value = true
+}
+
+async function saveEditedProgramme() {
+  const code = (editProgForm.jupasCode || '').trim().toUpperCase()
+  if (!code) { adminError.value = '请填写 JUPAS 代码'; return }
+  adminLoading.value = true
+  adminError.value = ''
+  adminNotice.value = ''
+  try {
+    await adminApi.upsertAdminProgramme(code, {
+      jupasCode: code,
+      institution: editProgForm.institution,
+      nameZh: editProgForm.nameZh,
+      nameEn: editProgForm.nameEn,
+      calculationMethodId: Number(editProgForm.calculationMethodId),
+      upperQuartile: editProgForm.upperQuartile === '' ? null : Number(editProgForm.upperQuartile),
+      median: editProgForm.median === '' ? null : Number(editProgForm.median),
+      lowerQuartile: editProgForm.lowerQuartile === '' ? null : Number(editProgForm.lowerQuartile),
+      disciplineType: editProgForm.disciplineType,
+      minChi: Number(editProgForm.minChi || 0),
+      minEng: Number(editProgForm.minEng || 0),
+      minMathCp: Number(editProgForm.minMathCp || 0),
+      minM1M2: Number(editProgForm.minM1M2 || 0),
+      elective1: editProgForm.elective1,
+      elective2: editProgForm.elective2,
+      elective3: editProgForm.elective3,
+      weights: { ...editProgForm.weights }
+    })
+    editProgModalOpen.value = false
+    adminNotice.value = `课程 ${code} 的收生要求、计分公式与科目比重已保存并立即生效。`
+    await loadAdminProgrammes()
+  } catch (err) {
+    adminError.value = '保存课程失败：' + (err?.response?.data?.message || err.message)
+  } finally {
+    adminLoading.value = false
+  }
+}
+
+function csvEscape(v) {
+  if (v == null) return ''
+  const s = String(v)
+  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
+}
+
+function exportProgrammesCsv() {
+  const headers = [
+    'jupasCode', 'institution', 'nameZh', 'nameEn', 'calculationMethodId',
+    'upperQuartile', 'median', 'lowerQuartile', 'disciplineType',
+    'minChi', 'minEng', 'minMathCp', 'minM1M2', 'elective1', 'elective2', 'elective3',
+    ...adminWeightCols.map((c) => c.key)
+  ]
+  const lines = [headers.join(',')]
+  for (const p of adminProgrammes.value) {
+    const row = [
+      p.jupasCode, p.institution, p.nameZh, p.nameEn, p.calculationMethodId,
+      p.upperQuartile ?? '', p.median ?? '', p.lowerQuartile ?? '', p.disciplineType ?? '',
+      p.minChi ?? 0, p.minEng ?? 0, p.minMathCp ?? 0, p.minM1M2 ?? 0,
+      p.elective1 ?? '', p.elective2 ?? '', p.elective3 ?? '',
+      ...adminWeightCols.map((c) => p.weights?.[c.key] ?? 1)
+    ]
+    lines.push(row.map(csvEscape).join(','))
+  }
+  const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = 'jupas_programmes_config.csv'
+  a.click()
+  URL.revokeObjectURL(url)
+}
+
+function parseCsvRows(text) {
+  const rows = []
+  let row = [], cell = '', inQuotes = false
+  const clean = text.replace(/^\uFEFF/, '')
+  for (let i = 0; i < clean.length; i++) {
+    const ch = clean[i]
+    if (inQuotes) {
+      if (ch === '"' && clean[i + 1] === '"') { cell += '"'; i++ }
+      else if (ch === '"') inQuotes = false
+      else cell += ch
+    } else {
+      if (ch === '"') inQuotes = true
+      else if (ch === ',') { row.push(cell); cell = '' }
+      else if (ch === '\r' || ch === '\n') {
+        if (ch === '\r' && clean[i + 1] === '\n') i++
+        row.push(cell); cell = ''
+        if (row.some((c) => c.trim() !== '')) rows.push(row)
+        row = []
+      } else cell += ch
+    }
+  }
+  if (cell !== '' || row.length) {
+    row.push(cell)
+    if (row.some((c) => c.trim() !== '')) rows.push(row)
+  }
+  return rows
+}
+
+function onBulkProgrammeFileChange(evt) {
+  const file = evt.target.files?.[0]
+  if (!file) return
+  const reader = new FileReader()
+  reader.onload = async () => {
+    adminError.value = ''
+    adminNotice.value = ''
+    try {
+      const content = String(reader.result || '')
+      let payload = []
+      if (file.name.toLowerCase().endsWith('.json')) {
+        payload = JSON.parse(content)
+        if (!Array.isArray(payload)) throw new Error('JSON 根结构必须为数组')
+      } else {
+        const rows = parseCsvRows(content)
+        if (rows.length < 2) throw new Error('CSV 至少需要表头与 1 行数据')
+        const headers = rows[0].map((h) => h.trim())
+        const weightKeys = new Set(adminWeightCols.map((c) => c.key))
+        const numOrNull = (v) => (v == null || String(v).trim() === '' ? null : Number(v))
+        for (let r = 1; r < rows.length; r++) {
+          const obj = {}
+          const weights = {}
+          headers.forEach((h, idx) => {
+            const val = rows[r][idx] ?? ''
+            if (weightKeys.has(h)) {
+              const n = numOrNull(val)
+              if (n != null && !Number.isNaN(n)) weights[h] = n
+            } else {
+              obj[h] = val.trim()
+            }
+          })
+          if (!obj.jupasCode) continue
+          payload.push({
+            jupasCode: obj.jupasCode,
+            institution: obj.institution || null,
+            nameZh: obj.nameZh || null,
+            nameEn: obj.nameEn || null,
+            calculationMethodId: numOrNull(obj.calculationMethodId),
+            upperQuartile: numOrNull(obj.upperQuartile),
+            median: numOrNull(obj.median),
+            lowerQuartile: numOrNull(obj.lowerQuartile),
+            disciplineType: obj.disciplineType || null,
+            minChi: numOrNull(obj.minChi),
+            minEng: numOrNull(obj.minEng),
+            minMathCp: numOrNull(obj.minMathCp),
+            minM1M2: numOrNull(obj.minM1M2),
+            elective1: obj.elective1 || null,
+            elective2: obj.elective2 || null,
+            elective3: obj.elective3 || null,
+            weights
+          })
+        }
+      }
+      if (!payload.length) throw new Error('未解析到有效课程行')
+      adminLoading.value = true
+      const res = await adminApi.bulkUpsertAdminProgrammes(payload)
+      adminNotice.value = `一键导入完成：新增 ${res.createdCount} 门、更新 ${res.updatedCount} 门` + (res.failedCount ? `、失败 ${res.failedCount} 门（${(res.errors || []).slice(0, 3).join('；')}）` : '，已全部实时生效。')
+      await loadAdminProgrammes()
+    } catch (err) {
+      adminError.value = '一键导入失败：' + (err?.response?.data?.message || err.message)
+    } finally {
+      adminLoading.value = false
+      evt.target.value = ''
+    }
+  }
+  reader.readAsText(file, 'utf-8')
 }
 
 onMounted(bootstrapApp)
@@ -2622,5 +3039,14 @@ onMounted(bootstrapApp)
 .dp-preview { display: flex; flex-wrap: wrap; gap: 4px; }
 .dp-subj { background: #f1f5f9; color: #475569; font-size: 11.5px; padding: 2px 6px; border-radius: 5px; }
 .dp-actions { display: flex; gap: 6px; }
+
+.table-scroll { overflow-x: auto; max-height: 560px; overflow-y: auto; border: 1px solid #e2e8f0; border-radius: 10px; }
+.weight-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.file-upload-btn { display: inline-flex; align-items: center; cursor: pointer; }
+
+.lang-switch { display: inline-flex; align-items: center; background: #f1f5f9; border: 1px solid #e2e8f0; border-radius: 8px; padding: 2px; gap: 2px; }
+.lang-btn { border: none; background: transparent; color: #475569; font-size: 12px; font-weight: 600; padding: 3px 8px; border-radius: 6px; cursor: pointer; transition: all 0.15s; }
+.lang-btn:hover { color: #0f172a; }
+.lang-btn.active { background: #0f172a; color: #fff; }
 </style>
 
